@@ -77,7 +77,7 @@ enumerated like any other.
 | `worker` | base | published | `${WOMBLEX_PIPELINE_IMAGE:-ghcr.io/deepcivic/womblex:latest}` | — | Published — pipeline image |
 | `seed-demo` | base | published | `${WOMBLEX_PIPELINE_IMAGE:-ghcr.io/deepcivic/womblex:latest}` | `seed` | Published — pipeline image |
 | `api` | base | published | `${WOMBLEX_PIPELINE_IMAGE:-ghcr.io/deepcivic/womblex:latest}` | `api` | Published — pipeline image |
-| `postgres` | base | image | `postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42` | `local` | Third party — tag and digest pinned |
+| `postgres` | base | image | `postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e` | `local` | Third party — tag and digest pinned |
 | `minio` | base | image | `minio/minio` | `local` | Third party — tag unpinned |
 | `createbuckets` | base | image | `minio/mc` | `local` | Third party — tag unpinned |
 | `init` | override | build | `Dockerfile` | — | Built locally — the development path |
