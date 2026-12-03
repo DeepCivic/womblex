@@ -35,6 +35,12 @@ updates:
     groups:
       images-minor-patch:
         update-types: [minor, patch]
+    # requires-python is <3.13 (rapidocr-onnxruntime declares it) and uv.lock
+    # holds only cp312 wheels, so a newer python image fails the hash-checked
+    # install. Lift when requires-python moves.
+    ignore:
+      - dependency-name: python
+        versions: [">=3.13"]
 
   # docker-compose.yml: the bundled backends' images.
   - package-ecosystem: docker-compose
