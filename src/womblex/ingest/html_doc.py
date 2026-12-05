@@ -19,6 +19,10 @@ diagram's description stays in the narrative where the page put it. Empty
 alt, ``aria-hidden="true"`` and ``role="presentation"``/``"none"`` mark an
 image as decorative, and it contributes nothing. Inside a table cell the alt
 text joins the cell's text.
+
+A heading's text may be wrapped in a container (``<h2><div>Title</div></h2>``,
+as Drupal field templates write it): inside an open heading, ``div``, ``p``,
+``section`` and ``article`` separate words without ending the heading.
 """
 
 from __future__ import annotations
@@ -36,6 +40,10 @@ _DECORATIVE_ROLES = {"presentation", "none"}
 _HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
 # Containers whose own text, outside any nested block, is a paragraph.
 _BLOCKS = {"p", "div", "section", "article", "blockquote", "caption", "dd", "dt", "figcaption"}
+# Containers a page may wrap a heading's text in (``<h2><div>Title</div></h2>``, as Drupal field templates do).
+# Inside an open heading they separate words but do not end the heading; a browser renders their text as the
+# heading. Lists, tables and preformatted blocks still end it.
+_IN_HEADING = {"div", "p", "section", "article"}
 # Tags that separate words when they occur inside a table cell, whose text is one value.
 _CELL_BREAKS = _BLOCKS | _HEADINGS | {"li", "ul", "ol", "pre", "br"}
 _WS = re.compile(r"\s+")
@@ -83,6 +91,7 @@ class _Collector(HTMLParser):
         self._kind: ElementKind | None = None
         self._buf: list[str] = []
         self._pre = False
+        self._heading = False  # an <h1>-<h6> is open: _IN_HEADING containers continue it
         self._list_depth = 0
         self._table: list[list[str]] | None = None
         self._header_rows: list[int] = []
@@ -103,6 +112,7 @@ class _Collector(HTMLParser):
                 text=text, confidence=0.9,
             ))
         self._kind = None
+        self._heading = False
 
     def _open(self, kind: ElementKind) -> None:
         self._flush()
@@ -124,13 +134,13 @@ class _Collector(HTMLParser):
             return  # between cells: no cell to hold it
         # The image ends the block it sits in; text after it continues a block
         # of the same kind (a list item stays a list item).
-        kind = self._kind
+        kind, heading = self._kind, self._heading
         self._flush()
         self.elements.append(Element(
             order=len(self.elements), kind="caption", extractor="html",
             text=alt, alt_text=alt, confidence=0.9, meta={"source_tag": "img"},
         ))
-        self._kind = kind
+        self._kind, self._heading = kind, heading
 
     # -- parser callbacks --------------------------------------------------
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -169,8 +179,11 @@ class _Collector(HTMLParser):
             if tag in _CELL_BREAKS:
                 self._spaced()  # blocks inside a cell: "activity.</p><p>Methods" is two words
             return
+        elif self._heading and tag in _IN_HEADING:
+            self._buf.append(" ")
         elif tag in _HEADINGS:
             self._open("heading")
+            self._heading = True
         elif tag == "li":
             self._open("list_item")
         elif tag in ("ul", "ol"):
@@ -210,6 +223,8 @@ class _Collector(HTMLParser):
             if tag in _CELL_BREAKS:
                 self._spaced()
             return
+        elif self._heading and tag in _IN_HEADING:
+            self._buf.append(" ")
         elif tag in _HEADINGS or tag in _BLOCKS or tag in ("li", "pre"):
             self._flush()
             self._pre = False

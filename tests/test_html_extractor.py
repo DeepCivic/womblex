@@ -198,3 +198,30 @@ class TestHtmlCellBlocks:
         body = "<table><tr><td>de<b>cision</b>-making</td></tr></table>"
         table = next(e for e in _extract(tmp_path, body) if e.kind == "table")
         assert [c.value for c in table.cells] == ["decision-making"]
+
+
+class TestHtmlHeadingContainers:
+    def test_a_div_inside_a_heading_is_the_heading_text(self, tmp_path: Path) -> None:
+        body = '<h2>\n<div class="field__item">Notifications to the market</div>\n</h2><p>Relevant entities must publish.</p>'
+        got = [(e.kind, e.text) for e in _extract(tmp_path, body)]
+        assert got == [("heading", "Notifications to the market"), ("paragraph", "Relevant entities must publish.")]
+
+    def test_two_containers_in_one_heading_are_one_heading(self, tmp_path: Path) -> None:
+        body = "<h3><div>Part 1</div><p>Grants</p></h3><p>Body.</p>"
+        got = [(e.kind, e.text) for e in _extract(tmp_path, body)]
+        assert got == [("heading", "Part 1 Grants"), ("paragraph", "Body.")]
+
+    def test_containers_after_a_closed_heading_are_paragraphs(self, tmp_path: Path) -> None:
+        body = "<h2>Title</h2><div>Body one.</div><div>Body two.</div>"
+        got = [(e.kind, e.text) for e in _extract(tmp_path, body)]
+        assert got == [("heading", "Title"), ("paragraph", "Body one."), ("paragraph", "Body two.")]
+
+    def test_a_list_still_ends_an_unclosed_heading(self, tmp_path: Path) -> None:
+        body = "<h2>Title<ul><li>Item</li></ul><p>After.</p>"
+        got = [(e.kind, e.text) for e in _extract(tmp_path, body)]
+        assert got == [("heading", "Title"), ("list_item", "Item"), ("paragraph", "After.")]
+
+    def test_an_image_inside_a_heading_does_not_end_it(self, tmp_path: Path) -> None:
+        body = '<h2><div>Before <img src="i.png" alt="icon text"> after</div></h2><p>Body.</p>'
+        got = [(e.kind, e.text) for e in _extract(tmp_path, body)]
+        assert got == [("heading", "Before"), ("caption", "icon text"), ("heading", "after"), ("paragraph", "Body.")]
