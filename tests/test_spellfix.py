@@ -238,3 +238,53 @@ def test_overlay_flows_into_reassembled_narrative(tmp_path: Path):
 
     # This is the exact text both the chunker and the enricher would consume.
     assert narrative == "The child is fine.\n\nSecond plan line."
+
+
+# ---------------------------------------------------------------------------
+# Table cells: tables are read from their cells, which the text overlay cannot reach
+# ---------------------------------------------------------------------------
+
+
+def _with_table(d: Path, extractor: str, cells: list[tuple[int, int, str]]) -> Path:
+    base = _build_elements_shard(d, [_elem_row(0, "Intro.", extractor=extractor),
+                                     _elem_row(1, None, kind="table", extractor=extractor)])
+    rows = []
+    for r, c, v in cells:
+        row = {f.name: None for f in TABLE_CELLS_SCHEMA}
+        row.update({"source_hash": DOC, "parent_elem_order": 1, "row": r, "col": c, "value": v,
+                    "rowspan": 1, "colspan": 1, "value_type": "text"})
+        rows.append(row)
+    pq.write_table(pa.Table.from_pylist(rows, schema=TABLE_CELLS_SCHEMA), str(d / "batch-0001.table_cells.parquet"))
+    return base
+
+
+def test_table_cells_from_a_pdf_text_layer_are_repaired_into_the_cell_overlay(tmp_path: Path):
+    from womblex.store.spellfix_output import read_spellfix_cells, spellfix_cells_path_for
+    base = _with_table(tmp_path, "native_text", [(0, 0, "Recommenda�on"), (0, 1, "Status"),
+                                                 (1, 0, "Implementa�on plan"), (1, 1, "Agreed")])
+    spellfix_shards(tmp_path, SpellfixConfig(enabled=True))
+    cells = read_spellfix_cells(spellfix_cells_path_for(base)).to_pylist()
+    assert [(c["row"], c["col"], c["value"], c["original"]) for c in cells] == [
+        (0, 0, "Recommendation", "Recommenda�on"), (1, 0, "Implementation plan", "Implementa�on plan")]
+    raw = pq.read_table(str(tmp_path / "batch-0001.table_cells.parquet")).column("value").to_pylist()
+    assert raw[0] == "Recommenda�on"  # the extracted cells are never modified
+
+
+def test_table_cells_outside_a_pdf_text_layer_keep_their_placeholders(tmp_path: Path):
+    from womblex.store.spellfix_output import read_spellfix_cells, spellfix_cells_path_for
+    base = _with_table(tmp_path, "html", [(0, 0, "Recommenda�on")])
+    spellfix_shards(tmp_path, SpellfixConfig(enabled=True))
+    assert read_spellfix_cells(spellfix_cells_path_for(base)).num_rows == 0
+
+
+def test_enrichment_and_chunk_inputs_read_the_repaired_cells_only_under_spellfix(tmp_path: Path):
+    from womblex.analyse.enrich_stage import _load_tables
+    from womblex.process.chunk_stage import _build_inputs_for_batch
+    base = _with_table(tmp_path, "native_text", [(0, 0, "Recommenda�on"), (1, 0, "Agreed")])
+    spellfix_shards(tmp_path, SpellfixConfig(enabled=True))
+    assert "Recommendation" in _load_tables(base, "spellfix")[DOC][0].markdown
+    assert "Recommenda�on" in _load_tables(base, "elements")[DOC][0].markdown
+    inputs, _ = _build_inputs_for_batch(base, True, "spellfix")
+    assert any("Recommendation" in str(t) for t in inputs[0].tables)
+    inputs, _ = _build_inputs_for_batch(base, True, "elements")
+    assert not any("Recommendation" in str(t) for t in inputs[0].tables)

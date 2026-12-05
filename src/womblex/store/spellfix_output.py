@@ -11,6 +11,11 @@ Two siblings per batch, both self-contained like :mod:`womblex.store.normalise_o
 - ``*.spellfix_corrections.parquet`` — the audit trail: one row per applied
   rewrite (original → corrected), so every change is reviewable and the raw
   element text remains recoverable.
+- ``*.spellfix_cells.parquet`` — the **table-cell overlay**: one row per table
+  cell a rewrite changed (``source_hash``, ``parent_elem_order``, ``row``,
+  ``col``, repaired ``value``, the ``original`` and ``n_changes``). Tables are
+  read from their cells, not from element text, so the text overlay cannot
+  reach them. Sparse: a cell not listed is verbatim.
 
 Repair lands at the **element** layer — the shared source both the chunk branch
 (``build_chunk_input``) and the enrichment branch (``reassemble_narrative``)
@@ -34,6 +39,7 @@ logger = logging.getLogger(__name__)
 
 SPELLFIX_TEXT_SUFFIX = ".spellfix_text.parquet"
 SPELLFIX_CORRECTIONS_SUFFIX = ".spellfix_corrections.parquet"
+SPELLFIX_CELLS_SUFFIX = ".spellfix_cells.parquet"
 
 # Same shape as NORMALISED_TEXT_SCHEMA so both overlays share one resolver.
 SPELLFIX_TEXT_SCHEMA = pa.schema([
@@ -54,6 +60,36 @@ SPELLFIX_CORRECTIONS_SCHEMA = pa.schema([
     ("corrected", pa.string()),
     ("method", pa.string()),      # homoglyph | edit1
 ])
+
+
+SPELLFIX_CELLS_SCHEMA = pa.schema([
+    ("source_hash", pa.string()),
+    ("parent_elem_order", pa.int32()),
+    ("row", pa.int32()),
+    ("col", pa.int32()),
+    ("value", pa.string()),       # repaired cell text
+    ("original", pa.string()),    # the cell as extracted
+    ("n_changes", pa.int32()),
+])
+
+
+def spellfix_cells_path_for(base_path: Path) -> Path:
+    return base_path.parent / f"{base_path.stem}{SPELLFIX_CELLS_SUFFIX}"
+
+
+def write_spellfix_cells(rows: list[dict], output_path: Path) -> Path:
+    """Write a batch's repaired table cells (match :data:`SPELLFIX_CELLS_SCHEMA`); written even when empty, so a
+    batch repaired after cells were covered is told apart from one repaired before."""
+    target = spellfix_cells_path_for(output_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    _write_rows(rows, target, SPELLFIX_CELLS_SCHEMA, metadata=sidecar_footer(output_path, "spellfix"))
+    logger.info("Wrote spellfix cells shard %s: rows=%d", target.name, len(rows))
+    return target
+
+
+def read_spellfix_cells(path: Path) -> pa.Table:
+    """Read repaired table cells from a single shard file or a directory glob."""
+    return _read(path, SPELLFIX_CELLS_SUFFIX, SPELLFIX_CELLS_SCHEMA, spellfix_cells_path_for)
 
 
 def spellfix_text_path_for(base_path: Path) -> Path:

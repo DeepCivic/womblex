@@ -44,7 +44,9 @@ from womblex.process.chunker import (
     create_chunker,
     resolve_tokenizer,
 )
-from womblex.process.text_overlay import apply_overlay, load_overlay, require_overlays
+from womblex.process.text_overlay import (
+    apply_cell_overlay, apply_overlay, load_cell_overlay, load_overlay, require_overlays,
+)
 from womblex.providers.isaacus.client import make_ai_chunking_client
 from womblex.store.checkpoint import CheckpointManager
 from womblex.store.enrichment_doc import read_enrichment_docs
@@ -266,9 +268,11 @@ def _build_inputs_for_batch(
 
     elements_by_hash = _load_elements(base_path)
     overrides = load_overlay(base_path, text_source, required=True)
+    cells = load_cell_overlay(base_path, text_source)
     inputs = []
     for source_hash, elements in elements_by_hash.items():
         apply_overlay(source_hash, elements, overrides)
+        apply_cell_overlay(source_hash, elements, cells)
         inputs.append(build_chunk_input(source_hash, elements, include_tables=chunk_tables_enabled))
     return inputs, src_to_doc
 

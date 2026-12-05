@@ -54,7 +54,9 @@ from womblex.config import EnrichmentConfig
 from womblex.ingest.elements import Element
 from womblex.process.chunk_stage import _batch_bases, _load_elements
 from womblex.process.chunker import TableText, TextChunk, reassemble_narrative, table_texts
-from womblex.process.text_overlay import apply_overlay, load_overlay, require_overlays
+from womblex.process.text_overlay import (
+    apply_cell_overlay, apply_overlay, load_cell_overlay, load_overlay, require_overlays,
+)
 from womblex.store.checkpoint import CheckpointManager
 from womblex.store.enrichment_doc import (
     enrichment_doc_path_for,
@@ -146,7 +148,7 @@ def enrich_shards(
         packable = [
             (h, t) for h, t in narratives.items() if len(t.strip()) >= min_chars
         ]
-        tables = _load_tables(base) if enrichment_config.include_tables else {}
+        tables = _load_tables(base, text_source) if enrichment_config.include_tables else {}
         table_items = [
             (_table_key(h, i), t.markdown)
             for h, ts in tables.items() for i, t in enumerate(ts)
@@ -253,7 +255,7 @@ def plan_enrichment(
     for base in bases:
         narratives, _ = _load_narratives(base, text_source)
         packable = [(h, t) for h, t in narratives.items() if len(t.strip()) >= min_chars]
-        tables = _load_tables(base) if enrichment_config.include_tables else {}
+        tables = _load_tables(base, text_source) if enrichment_config.include_tables else {}
         table_items = [
             (_table_key(h, i), t.markdown) for h, ts in tables.items() for i, t in enumerate(ts)
         ]
@@ -402,9 +404,13 @@ def _table_key(source_hash: str, ordinal: int) -> str:
     return f"{source_hash}{_SEP}{ordinal}"
 
 
-def _load_tables(base_path: Path) -> dict[str, list[TableText]]:
-    """Per-document table markdowns — the strings the chunker reads."""
-    out = {src: table_texts(elems) for src, elems in _load_elements(base_path).items()}
+def _load_tables(base_path: Path, text_source: str = "elements") -> dict[str, list[TableText]]:
+    """Per-document table markdowns — the strings the chunker reads, with the cell overlay of *text_source*."""
+    cells = load_cell_overlay(base_path, text_source)
+    by_src = _load_elements(base_path)
+    for src, elems in by_src.items():
+        apply_cell_overlay(src, elems, cells)
+    out = {src: table_texts(elems) for src, elems in by_src.items()}
     return {src: ts for src, ts in out.items() if ts}
 
 
