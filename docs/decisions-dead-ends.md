@@ -428,6 +428,18 @@ single-character in-dictionary candidate, and a *unique* such candidate
 (length-preserving, near-zero false positives); Tier B (general edit-distance-1)
 is opt-in and carries a proper-noun corruption risk, so it is flag-gated.
 
+**Ligature placeholders (2026-12).** A PDF font with no Unicode mapping for its
+ligature glyphs makes every extractor (pdfium included) return U+FFFD where `ti`,
+`tt`, `ft`, `fi` and the like were drawn: `implementa\ufffdon`, `se\ufffdngs`.
+The token pattern now keeps U+FFFD inside a word, and such a token tries each
+placeholder as one of a fixed ligature set under the same three gates
+(`method="ligature"`). A word with no single dictionary reading is left as it
+was. It runs only on elements from a PDF's text layer (`native_text`): elsewhere
+U+FFFD is usually an encoding error for an accented letter or a curly quote, and
+a ligature reading can be a real but wrong word (`na\ufffdve`, naïve, reads
+uniquely as `native`). On the ASBFEO Government response it repaired 570 of 574
+placeholders, all correctly; the 4 left are words the en_AU dictionary lacks.
+
 What it does **not** catch: valid-word misreads (`com`→`corn`) — the wrong word
 is in the dictionary, so nothing fires; those still belong to the engine/
 resolution level. Implemented as `process/spellfix.py` (corrector) +

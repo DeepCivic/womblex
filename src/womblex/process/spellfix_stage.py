@@ -31,6 +31,11 @@ from womblex.store.spellfix_output import (
 
 logger = logging.getLogger(__name__)
 
+# Extractors whose text comes from a PDF's own text layer, where U+FFFD marks a ligature glyph the font left
+# unmapped. Everywhere else (HTML, DOCX, plain text, OCR) a U+FFFD is an encoding error or noise, and reading it
+# as a ligature can produce a real but wrong word (``na\ufffdve`` -> ``native``).
+_LIGATURE_EXTRACTORS: frozenset[str] = frozenset({"native_text"})
+
 
 @dataclass
 class SpellfixStageResult:
@@ -124,6 +129,7 @@ def _repair_batch(base_path: Path, config: SpellfixConfig) -> tuple[list[dict], 
                 general_edits=config.general_edits,
                 dict_name=config.dict_name,
                 dict_options=config.dict_options or None,
+                ligatures=e.extractor in _LIGATURE_EXTRACTORS,
             )
             text_rows.append({
                 "source_hash": source_hash,

@@ -54,6 +54,41 @@ def test_homoglyph_is_length_preserving():
     assert len(fixed) == len(text)
 
 
+def test_ligature_placeholder_is_repaired_to_the_one_dictionary_word():
+    # A PDF font with no Unicode mapping for its ligature glyphs: every extractor returns U+FFFD.
+    fixed, corr = repair_text("The implementa\ufffdon of the policy se\ufffdngs.", ligatures=True)
+    assert fixed == "The implementation of the policy settings."
+    assert [(c.original, c.corrected, c.method) for c in corr] == [
+        ("implementa\ufffdon", "implementation", "ligature"), ("se\ufffdngs", "settings", "ligature")]
+
+
+def test_ligature_placeholders_repair_several_in_one_word_and_keep_case():
+    fixed, _ = repair_text("Compe\ufffd\ufffdon between en\ufffd\ufffdes. RECOMMENDA\ufffdON", ligatures=True)
+    assert fixed == "Competition between entities. RECOMMENDATION"
+
+
+def test_ligature_placeholder_with_no_dictionary_reading_is_left_verbatim():
+    text = "A zq\ufffdxv token."
+    fixed, corr = repair_text(text, ligatures=True)
+    assert fixed == text and corr == []
+
+
+def test_ligature_repair_is_off_unless_asked():
+    # Outside a PDF text layer U+FFFD is usually an encoding error: here naïve with its ï lost. Read as a
+    # ligature it becomes a real but wrong word ("native"), so the default leaves it alone.
+    text = "A na\ufffdve reading and the implementa\ufffdon."
+    fixed, corr = repair_text(text)
+    assert fixed == text and corr == []
+
+
+def test_text_without_placeholders_is_tokenised_as_before():
+    # U+FFFD joining the word pattern must not change anything for ordinary text.
+    for ligatures in (False, True):
+        fixed, corr = repair_text("The chi1d and the colour.", ligatures=ligatures)
+        assert fixed == "The child and the colour."
+        assert [c.method for c in corr] == ["homoglyph"]
+
+
 def test_valid_word_is_never_touched():
     fixed, corr = repair_text("The colour of our neighbourhood.")
     assert fixed == "The colour of our neighbourhood."
@@ -95,11 +130,11 @@ def test_in_dictionary_proper_noun_untouched_under_tier_b():
 # ---------------------------------------------------------------------------
 
 
-def _elem_row(order: int, text: str, kind: str = "paragraph") -> dict:
+def _elem_row(order: int, text: str, kind: str = "paragraph", extractor: str = "native") -> dict:
     row = {f.name: None for f in ELEMENT_SCHEMA}
     row.update({
         "source_hash": DOC, "elem_order": order, "kind": kind,
-        "extractor": "native", "confidence": 1.0, "page": 1, "text": text,
+        "extractor": extractor, "confidence": 1.0, "page": 1, "text": text,
     })
     return row
 
@@ -149,6 +184,22 @@ def test_spellfix_shards_leaves_raw_elements_untouched(tmp_path: Path):
 
     raw = pq.read_table(str(tmp_path / "batch-0001.elements.parquet"))
     assert raw.column("text").to_pylist() == ["The chi1d is fine."]
+
+
+def test_spellfix_shards_repair_ligatures_only_in_pdf_text_layer(tmp_path: Path):
+    base = _build_elements_shard(tmp_path, [
+        _elem_row(0, "The implementa\ufffdon of a na\ufffdve plan.", extractor="native_text"),
+        _elem_row(1, "The implementa\ufffdon of a na\ufffdve plan.", extractor="html"),
+        _elem_row(2, "The implementa\ufffdon of a na\ufffdve plan.", extractor="ocr_paddle"),
+    ])
+    spellfix_shards(tmp_path, SpellfixConfig(enabled=True))
+
+    overlay = read_spellfix_text(spellfix_text_path_for(base))
+    by_order = dict(zip(overlay.column("elem_order").to_pylist(), overlay.column("text").to_pylist()))
+    # In a PDF text layer the placeholder is a ligature; "na\ufffdve" -> "native" is the accepted cost there.
+    assert by_order[0] == "The implementation of a native plan."
+    assert by_order[1] == "The implementa\ufffdon of a na\ufffdve plan."
+    assert by_order[2] == "The implementa\ufffdon of a na\ufffdve plan."
 
 
 def test_spellfix_chains_off_normalised_layer(tmp_path: Path):

@@ -25,6 +25,17 @@ Two tightness tiers:
   proper-noun corruption risk (a surname one edit from a dictionary word), which
   is why it is gated behind a flag.
 
+Alongside both tiers, and only when asked (``ligatures=True``), a token
+holding U+FFFD (a ligature glyph the PDF font gave no Unicode mapping, so every
+extractor returns the replacement character) is repaired by reading each
+placeholder as one of a fixed set of ligatures (ti, tt, tti, ft, fti, tf, fi,
+fl, ff, ffi, ffl), under the same dictionary and unambiguity gates
+(``method="ligature"``). It is opt-in because U+FFFD is a ligature only in a
+PDF's text layer. Elsewhere it is usually an encoding error standing for an
+accented letter or a curly quote, and a ligature reading can then be a real but
+wrong word: ``na\ufffdve`` (naïve) reads uniquely as ``native``. The spellfix
+stage turns it on for elements read from a PDF's text layer.
+
 The en_AU dictionary is the MIT/SCOWL Hunspell dictionary harvested from the
 Australian Writing MCP; ``spylls`` is the Hunspell algorithm in pure Python.
 """
@@ -67,6 +78,17 @@ _HOMOGLYPHS: dict[str, tuple[str, ...]] = {
 
 # Word-like tokens that may carry an embedded digit (so ``chi1d`` is one token).
 _WORD_RE = re.compile(r"[0-9A-Za-z]+(?:['’\-][0-9A-Za-z]+)*")
+# With ligature repair on, U+FFFD is part of a word: it is where a PDF font had no Unicode mapping
+# for a ligature glyph, so ``implementa\ufffdon`` is one damaged word, not two fragments. With it
+# off, the plain pattern keeps tokenisation exactly as it was.
+_WORD_RE_LIGATURES = re.compile(r"[0-9A-Za-z\ufffd]+(?:['’\-][0-9A-Za-z\ufffd]+)*")
+
+# Ligatures a font may draw as one unmapped glyph, which text extraction then
+# returns as U+FFFD. Each placeholder is tried as each ligature; the same
+# out-of-dictionary / in-dictionary / unambiguity gates decide.
+_FFFD = "\ufffd"
+_LIGATURES = ("ti", "tt", "tti", "ft", "fti", "tf", "fi", "fl", "ff", "ffi", "ffl")
+_MAX_PLACEHOLDERS = 3
 
 _ALPHABET = "abcdefghijklmnopqrstuvwxyz"
 
@@ -83,7 +105,7 @@ class Correction:
     offset: int      # char offset of the token in the (chunk) text
     original: str
     corrected: str
-    method: str      # "homoglyph" | "edit1"
+    method: str      # "homoglyph" | "edit1" | "ligature"
 
 
 def _dictionary(dict_name: str) -> Dictionary:
@@ -184,6 +206,16 @@ def _homoglyph_candidates(lower: str, d: Any) -> set[str]:
     return out
 
 
+def _ligature_candidates(lower: str, d: Any) -> set[str]:
+    """In-dict words reachable by reading each U+FFFD placeholder as a ligature."""
+    if lower.count(_FFFD) > _MAX_PLACEHOLDERS:
+        return set()
+    words = [lower]
+    for _ in range(lower.count(_FFFD)):
+        words = [w.replace(_FFFD, lig, 1) for w in words for lig in _LIGATURES]
+    return {w for w in words if _in_dict(d, w)}
+
+
 def _edit1_candidates(lower: str, d: Any) -> set[str]:
     """In-dict words at Damerau-Levenshtein distance 1 over ``a-z`` (Tier B)."""
     splits = [(lower[:i], lower[i:]) for i in range(len(lower) + 1)]
@@ -202,7 +234,7 @@ def _edit1_candidates(lower: str, d: Any) -> set[str]:
 
 @lru_cache(maxsize=100_000)
 def _correct_token(
-    token: str, general: bool, dict_name: str, options_json: str = "{}"
+    token: str, general: bool, dict_name: str, options_json: str = "{}", ligatures: bool = False
 ) -> tuple[str, str] | None:
     """Return ``(corrected, method)`` for one token, or ``None`` to leave it.
 
@@ -210,6 +242,16 @@ def _correct_token(
     """
     letters = sum(c.isalpha() for c in token)
     digits = sum(c.isdigit() for c in token)
+    if _FFFD in token:
+        # In PDF text-layer output a placeholder is itself the signal, as an embedded digit is for Tier A.
+        # All-caps tokens are included: ``RECOMMENDA\ufffdON`` is a damaged word, not an acronym.
+        if not ligatures or letters < 2 or digits:
+            return None
+        d = _resolved_dictionary(dict_name, options_json)
+        candidates = _ligature_candidates(token.lower(), d)
+        if len(candidates) != 1:
+            return None
+        return _match_case(token, next(iter(candidates))), "ligature"
     if len(token) < _MIN_LEN or letters < 2 or digits > _MAX_DIGITS:
         return None
     if token.isupper():  # acronyms / initialisms — never a misspelt word
@@ -237,13 +279,16 @@ def repair_text(
     general_edits: bool = False,
     dict_name: str = "en_AU",
     dict_options: dict | None = None,
+    ligatures: bool = False,
 ) -> tuple[str, list[Correction]]:
     """Repair OCR character-confusions in ``text``; return ``(text, corrections)``.
 
     Only out-of-dictionary tokens with a single unambiguous in-dictionary
     candidate are rewritten. With ``general_edits=False`` (default) only Tier A
     homoglyph swaps fire (length-preserving); ``general_edits=True`` enables the
-    broader, riskier Tier B edit-distance-1 fallback.
+    broader, riskier Tier B edit-distance-1 fallback. ``ligatures=True`` also
+    reads U+FFFD placeholders as ligatures; pass it only for text from a PDF's
+    text layer, where the placeholder means a ligature.
     """
     if not text:
         return text, []
@@ -252,9 +297,10 @@ def repair_text(
     corrections: list[Correction] = []
     out: list[str] = []
     last = 0
-    for m in _WORD_RE.finditer(text):
+    word_re = _WORD_RE_LIGATURES if ligatures else _WORD_RE
+    for m in word_re.finditer(text):
         token = m.group()
-        result = _correct_token(token, general_edits, dict_name, options_json)
+        result = _correct_token(token, general_edits, dict_name, options_json, ligatures)
         if result is None:
             continue
         corrected, method = result
