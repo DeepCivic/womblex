@@ -6,6 +6,19 @@ standard library is enough because only block boundaries are needed, so the
 format adds no dependency. Inline markup is dropped and its text kept, with
 runs of whitespace collapsed as a browser would render them. ``script``,
 ``style`` and ``head`` content is not document text and is skipped.
+
+A page that marks its content with ``<main>`` is read inside it only: site
+menus, banners and footers sit outside it and would otherwise outnumber the
+content on a short page. A page without ``<main>`` is read whole. ``nav``,
+``form`` and ``button`` are skipped everywhere: they hold navigation and
+controls (search boxes, feedback widgets), not document text.
+
+An ``<img>`` with alt text becomes a ``caption`` element holding that text
+verbatim (``alt_text`` too, ``meta["source_tag"] = "img"``), in place, so a
+diagram's description stays in the narrative where the page put it. Empty
+alt, ``aria-hidden="true"`` and ``role="presentation"``/``"none"`` mark an
+image as decorative, and it contributes nothing. Inside a table cell the alt
+text joins the cell's text.
 """
 
 from __future__ import annotations
@@ -18,10 +31,13 @@ from typing import cast
 from womblex.ingest.elements import Cell, Element, ElementKind
 from womblex.ingest.extract import ExtractionMetadata, ExtractionResult, PageResult
 
-_SKIP = {"script", "style", "head", "template", "noscript"}
+_SKIP = {"script", "style", "head", "template", "noscript", "nav", "form", "button"}
+_DECORATIVE_ROLES = {"presentation", "none"}
 _HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
 # Containers whose own text, outside any nested block, is a paragraph.
 _BLOCKS = {"p", "div", "section", "article", "blockquote", "caption", "dd", "dt", "figcaption"}
+# Tags that separate words when they occur inside a table cell, whose text is one value.
+_CELL_BREAKS = _BLOCKS | _HEADINGS | {"li", "ul", "ol", "pre", "br"}
 _WS = re.compile(r"\s+")
 _META_CHARSET = re.compile(rb"<meta[^>]+charset=[\"']?\s*([\w-]+)", re.IGNORECASE)
 
@@ -42,10 +58,27 @@ def read_html(path: Path) -> str:
     return raw.decode("latin-1")
 
 
-class _Collector(HTMLParser):
+class _HasMain(HTMLParser):
+    """Pre-scan: does the page have a ``<main>`` element? A parser, not a regex,
+    so ``<main>`` inside a script or comment does not count."""
+
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
+        self.found = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.found = self.found or tag == "main"
+
+
+class _Collector(HTMLParser):
+    def __init__(self, main_only: bool = False) -> None:
+        super().__init__(convert_charrefs=True)
         self.elements: list[Element] = []
+        # With main_only, only content inside <main> is read; _main counts the
+        # open <main> elements (one in valid HTML; counted so a stray nested
+        # one cannot end reading early).
+        self._main_only = main_only
+        self._main = 0
         self._skip = 0
         self._kind: ElementKind | None = None
         self._buf: list[str] = []
@@ -75,13 +108,45 @@ class _Collector(HTMLParser):
         self._flush()
         self._kind = kind
 
+    def _outside_main(self) -> bool:
+        return self._main_only and not self._main
+
+    def _image(self, attrs: list[tuple[str, str | None]]) -> None:
+        a = dict(attrs)
+        alt = _WS.sub(" ", a.get("alt") or "").strip()
+        if not alt or (a.get("aria-hidden") or "").lower() == "true" \
+                or (a.get("role") or "").lower() in _DECORATIVE_ROLES:
+            return
+        if self._cell is not None:
+            self._cell.append(f" {alt} ")
+            return
+        if self._table is not None:
+            return  # between cells: no cell to hold it
+        # The image ends the block it sits in; text after it continues a block
+        # of the same kind (a list item stays a list item).
+        kind = self._kind
+        self._flush()
+        self.elements.append(Element(
+            order=len(self.elements), kind="caption", extractor="html",
+            text=alt, alt_text=alt, confidence=0.9, meta={"source_tag": "img"},
+        ))
+        self._kind = kind
+
     # -- parser callbacks --------------------------------------------------
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "main":
+            self._flush()
+            self._main += 1
+            return
+        if self._outside_main():
+            return
         if tag in _SKIP:
             self._skip += 1
         if self._skip:
             return
-        if tag == "table" and self._table is not None:
+        if tag == "img":
+            self._image(attrs)
+        elif tag == "table" and self._table is not None:
             self._nested += 1
             self._spaced()
         elif self._nested:
@@ -101,6 +166,8 @@ class _Collector(HTMLParser):
             self._cell = []
             self._row_is_header = self._row_is_header or tag == "th"
         elif self._table is not None:
+            if tag in _CELL_BREAKS:
+                self._spaced()  # blocks inside a cell: "activity.</p><p>Methods" is two words
             return
         elif tag in _HEADINGS:
             self._open("heading")
@@ -118,6 +185,14 @@ class _Collector(HTMLParser):
             self._buf.append("\n" if self._pre else " ")
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == "main":
+            if self._table is not None:
+                self._finish_table()  # a table left open at the end of <main>
+            self._flush()
+            self._main = max(0, self._main - 1)
+            return
+        if self._outside_main():
+            return
         if tag in _SKIP:
             self._skip = max(0, self._skip - 1)
             return
@@ -132,6 +207,8 @@ class _Collector(HTMLParser):
         elif tag == "table" and self._table is not None:
             self._finish_table()
         elif self._table is not None:
+            if tag in _CELL_BREAKS:
+                self._spaced()
             return
         elif tag in _HEADINGS or tag in _BLOCKS or tag in ("li", "pre"):
             self._flush()
@@ -141,7 +218,7 @@ class _Collector(HTMLParser):
             self._list_depth = max(0, self._list_depth - 1)
 
     def handle_data(self, data: str) -> None:
-        if self._skip:
+        if self._skip or self._outside_main():
             return
         if self._cell is not None:
             self._cell.append(data)
@@ -184,8 +261,11 @@ class _Collector(HTMLParser):
 
 
 def html_elements(text: str) -> list[Element]:
-    """Ordered elements for HTML *text*."""
-    parser = _Collector()
+    """Ordered elements for HTML *text*: inside ``<main>`` when the page has one."""
+    scan = _HasMain()
+    scan.feed(text)
+    scan.close()
+    parser = _Collector(main_only=scan.found)
     parser.feed(text)
     parser.close()
     return parser.elements

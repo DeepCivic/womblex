@@ -96,3 +96,105 @@ class TestHtml:
         assert [(c.row, c.col, c.value) for c in got[0].cells] == [
             (0, 0, "Before"), (1, 0, "Outer inner a inner b tail"), (1, 1, "Next"),
         ]
+
+
+SITE_PAGE = """<!doctype html><html><head><title>t</title></head><body>
+<header><a href="/">Home</a><p>Site banner</p></header>
+<nav><ul><li>Menu one</li><li>Menu two</li></ul></nav>
+<main role="main">
+<nav aria-label="breadcrumb"><ol><li>Home</li><li>Guides</li></ol></nav>
+<header><h1>Contract Management Guide</h1></header>
+<p>Managing contracts well matters.</p>
+<form><p>Did you find this content useful?</p><button>Yes</button></form>
+</main>
+<footer><p>Copyright and disclaimer</p></footer>
+</body></html>"""
+
+
+class TestHtmlMainContent:
+    def test_only_main_is_read_when_the_page_has_one(self, tmp_path: Path) -> None:
+        got = [(e.kind, e.text) for e in _extract(tmp_path, SITE_PAGE)]
+        assert got == [
+            ("heading", "Contract Management Guide"),
+            ("paragraph", "Managing contracts well matters."),
+        ]
+
+    def test_a_page_without_main_is_read_whole(self, tmp_path: Path) -> None:
+        body = "<header><p>Banner</p></header><h1>Title</h1><p>Body.</p><footer><p>Foot</p></footer>"
+        got = [e.text for e in _extract(tmp_path, body)]
+        assert got == ["Banner", "Title", "Body.", "Foot"]
+
+    def test_nav_form_and_button_are_skipped_without_main_too(self, tmp_path: Path) -> None:
+        body = "<nav><p>Menu</p></nav><p>Body.</p><form><p>Search</p></form><button>Go</button>"
+        assert [e.text for e in _extract(tmp_path, body)] == ["Body."]
+
+    def test_main_inside_a_script_or_comment_does_not_count(self, tmp_path: Path) -> None:
+        body = '<script>var s = "<main>";</script><!-- <main> --><p>Body.</p>'
+        assert [e.text for e in _extract(tmp_path, body)] == ["Body."]
+
+    def test_text_after_main_is_not_read(self, tmp_path: Path) -> None:
+        body = "<p>Before.</p><main><p>Inside.</p></main><p>After.</p>"
+        assert [e.text for e in _extract(tmp_path, body)] == ["Inside."]
+
+
+class TestHtmlImageAltText:
+    def test_alt_text_is_a_caption_in_place(self, tmp_path: Path) -> None:
+        body = (
+            "<main><p>Before the diagram.</p>"
+            '<p><img src="flow.png" alt="A  flow chart:\n plan, approve, report"></p>'
+            "<p>After it.</p></main>"
+        )
+        got = _extract(tmp_path, body)
+        assert [(e.kind, e.text) for e in got] == [
+            ("paragraph", "Before the diagram."),
+            ("caption", "A flow chart: plan, approve, report"),
+            ("paragraph", "After it."),
+        ]
+        cap = got[1]
+        assert cap.alt_text == "A flow chart: plan, approve, report"
+        assert cap.meta == {"source_tag": "img"}
+
+    def test_text_after_an_inline_image_keeps_its_block_kind(self, tmp_path: Path) -> None:
+        body = '<ul><li>Step one <img src="i.png" alt="tick"> done</li></ul>'
+        got = [(e.kind, e.text) for e in _extract(tmp_path, body)]
+        assert got == [("list_item", "Step one"), ("caption", "tick"), ("list_item", "done")]
+
+    @pytest.mark.parametrize("img", [
+        '<img src="a.png" alt="">',
+        '<img src="a.png" alt="   ">',
+        '<img src="a.png">',
+        '<img src="a.png" alt="Logo" aria-hidden="true">',
+        '<img src="a.png" alt="Logo" role="presentation">',
+        '<img src="a.png" alt="Logo" role="none">',
+    ])
+    def test_decorative_images_contribute_nothing(self, tmp_path: Path, img: str) -> None:
+        assert [e.text for e in _extract(tmp_path, f"<p>Text.</p>{img}")] == ["Text."]
+
+    def test_image_outside_main_is_not_read(self, tmp_path: Path) -> None:
+        body = '<header><img src="l.png" alt="Department crest"></header><main><p>Body.</p></main>'
+        assert [e.text for e in _extract(tmp_path, body)] == ["Body."]
+
+    def test_alt_text_in_a_table_cell_joins_the_cell(self, tmp_path: Path) -> None:
+        body = '<table><tr><td>Done <img src="t.png" alt="yes"></td><td>Next</td></tr></table>'
+        table = next(e for e in _extract(tmp_path, body) if e.kind == "table")
+        assert [c.value for c in table.cells] == ["Done yes", "Next"]
+        assert [e.kind for e in _extract(tmp_path, body)] == ["table"]
+
+
+class TestHtmlCellBlocks:
+    def test_blocks_inside_a_cell_are_separate_words(self, tmp_path: Path) -> None:
+        body = (
+            "<table><tr><td><strong>Fit for purpose</strong></td>"
+            "<td><p>Proportional to the activity.</p><p>Methods differ.</p></td></tr>"
+            "<tr><td>When</td><td><ul><li>a need for change, or</li><li>there has been</li></ul></td></tr></table>"
+        )
+        table = next(e for e in _extract(tmp_path, body) if e.kind == "table")
+        assert [c.value for c in table.cells] == [
+            "Fit for purpose", "Proportional to the activity. Methods differ.",
+            "When", "a need for change, or there has been",
+        ]
+
+    def test_inline_markup_inside_a_cell_adds_no_space(self, tmp_path: Path) -> None:
+        body = "<table><tr><td>de<b>cision</b>-making</td></tr></table>"
+        table = next(e for e in _extract(tmp_path, body) if e.kind == "table")
+        assert [c.value for c in table.cells] == ["decision-making"]
