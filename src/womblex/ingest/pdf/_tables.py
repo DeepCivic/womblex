@@ -123,8 +123,34 @@ def rotate_polylines(polylines: Iterable[Polyline], matrix: Matrix) -> Iterator[
         yield [(a * x + c * y + e, b * x + d * y + f) for x, y in run]
 
 
+def _seat_generated_spaces(chars: list[Char]) -> list[Char]:
+    """Give each space pdfium generated (a point box, no font) the row of the word it follows.
+
+    pdfplumber groups a cell's characters into lines by their top edge, so a space whose
+    point lies mid-row starts a line of its own and the two words either side of it run
+    together whenever their gap is under pdfplumber's fixed 3 pt ("mustbe"). Seated between
+    its neighbours at their height, the space breaks the word, as it does in the narrative,
+    whose line builder already reads it on its row. A point off the row, or between
+    characters not on one left-to-right row, is left where it is."""
+    out = list(chars)
+    for i, ch in enumerate(chars):
+        b = ch.box
+        if ch.text != " " or b.x0 != b.x1 or b.y0 != b.y1 or not 0 < i < len(chars) - 1:
+            continue
+        prev, nxt = chars[i - 1], chars[i + 1]
+        if prev.text == " " or nxt.text == " " or prev.direction != (1.0, 0.0) or nxt.direction != (1.0, 0.0):
+            continue
+        p, n = prev.box, nxt.box
+        same_row = min(p.y1, n.y1) - max(p.y0, n.y0) > 0.5 * min(p.height, n.height)
+        if not (same_row and p.y0 <= b.y0 <= p.y1 and p.x1 <= n.x0):
+            continue
+        out[i] = replace(ch, box=Rect(p.x1, p.y0, n.x0, p.y1), size=prev.size, font=prev.font)
+    return out
+
+
 def char_dicts(chars: Iterable[Char]) -> list[dict[str, Any]]:
     """The keys pdfplumber's word and cell extraction read from a character."""
+    chars = _seat_generated_spaces(list(chars))
     return [
         {
             "text": ch.text, "x0": ch.box.x0, "x1": ch.box.x1, "top": ch.box.y0, "bottom": ch.box.y1,
