@@ -288,3 +288,11 @@ def test_enrichment_and_chunk_inputs_read_the_repaired_cells_only_under_spellfix
     assert any("Recommendation" in str(t) for t in inputs[0].tables)
     inputs, _ = _build_inputs_for_batch(base, True, "elements")
     assert not any("Recommendation" in str(t) for t in inputs[0].tables)
+
+
+def test_words_a_run_declares_let_a_placeholder_resolve_and_without_them_it_stays():
+    word = "recalibra\ufffdon"
+    fixed, _ = repair_text(word, ligatures=True)
+    assert fixed == word  # en_AU lacks "recalibration": no reading, left verbatim
+    fixed, corrections = repair_text(word, ligatures=True, dict_options={"words": ["recalibration"]})
+    assert fixed == "recalibration" and corrections[0].method == "ligature"

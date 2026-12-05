@@ -140,15 +140,33 @@ def _parse_hunspell(stem: str) -> Dictionary:
     return Dictionary.from_files(stem)
 
 
+class _WithWords:
+    """A dictionary plus the words a run declares (``dict_options: {words: [...]}``): real words the dictionary
+    lacks, such as a name's own spelling ("World Trade Organization") or a derived form ("recalibration"). Matched
+    exactly and in lower case, like the dictionary."""
+
+    def __init__(self, base: Any, words: list[str]) -> None:
+        self._base = base
+        self._words = {w for w in words} | {w.lower() for w in words}
+
+    def lookup(self, word: str) -> bool:
+        return word in self._words or bool(self._base.lookup(word))
+
+
+def _with_words(base: Any, words: list[str] | tuple[str, ...] = ()) -> Any:
+    return _WithWords(base, list(words)) if words else base
+
+
 # A dictionary is any object with ``lookup(word)`` returning truthy for a valid
 # word. Built-ins: the bundled en_AU, and ``hunspell`` for another Hunspell
-# directory under a models root, named by option: ``{"name": "en_GB"}``.
+# directory under a models root, named by option: ``{"name": "en_GB"}``. Both take
+# ``words``, extra words for this run.
 register(
-    SLOT_SPELLFIX_DICTIONARY, "en_AU", lambda **_: _dictionary("en_AU"),
+    SLOT_SPELLFIX_DICTIONARY, "en_AU", lambda words=(), **_: _with_words(_dictionary("en_AU"), words),
     aliases=("en-au",),
 )
 register(
-    SLOT_SPELLFIX_DICTIONARY, "hunspell", lambda name, **_: _dictionary(name),
+    SLOT_SPELLFIX_DICTIONARY, "hunspell", lambda name, words=(), **_: _with_words(_dictionary(name), words),
 )
 
 
