@@ -41,6 +41,15 @@ if TYPE_CHECKING:
 _FORCE_BOLD = 1 << 18
 _BOLD_WEIGHT = 600
 _SUBSET_PREFIX = re.compile(r"^[A-Z]{6}\+")
+#: Fonts whose glyphs are pictures, not letters. Their text layer gives the font's own code: a Latin letter
+#: ("D" for a Webdings tick) or that code in the private-use block U+F0xx (Word's symbol-font encoding).
+_DINGBAT_FONT = re.compile(r"(?i)^(?:wingdings(?:[ -]?[23])?|webdings|zapf ?dingbats|itc ?zapf ?dingbats|dingbats|marlett)\b")
+#: Glyphs whose character is known: (font family, the font's code) -> the character the glyph shows. Each entry was
+#: read off a rendered page, not taken from a chart; a code not listed becomes U+FFFD. See docs/decisions.md.
+_DINGBAT_CHARS: dict[tuple[str, int], str] = {
+    ("wingdings", 0xA7): "\u25aa",  # small black square: Word's square bullet
+    ("webdings", 0x44): "\u2714",   # heavy check mark: checklist ticks
+}
 _LTR = (1.0, 0.0)
 
 
@@ -77,6 +86,21 @@ def _union(boxes: list[Rect]) -> Rect:
         min(b.x0 for b in boxes), min(b.y0 for b in boxes),
         max(b.x1 for b in boxes), max(b.y1 for b in boxes),
     )
+
+
+def dingbat_text(font: str, text: str) -> str:
+    """The character a dingbat-font glyph shows, for the code its text layer gives. A font that is not a dingbat font,
+    or a code that is already a real character (U+2022, U+25AA), passes through; an unlisted dingbat code becomes U+FFFD."""
+    m = _DINGBAT_FONT.match(font)
+    if not m or len(text) != 1:
+        return text
+    code = ord(text)
+    if 0xF020 <= code <= 0xF0FF:
+        code -= 0xF000
+    elif not 0x20 < code < 0x100:
+        return text
+    family = re.sub(r"[ -]", "", m.group(0).lower())
+    return _DINGBAT_CHARS.get((family, code), "\ufffd")
 
 
 def _is_bold(weight: int, flags: int, font: str) -> bool:
@@ -138,7 +162,7 @@ def read_chars(
             norm = math.hypot(matrix.a, matrix.b) or 1.0
             direction = (round(matrix.a / norm, 2) + 0.0, round(-matrix.b / norm, 2) + 0.0)
             out.append(Char(
-                text=" " if text == "\t" else text,
+                text=" " if text == "\t" else dingbat_text(font, text),
                 box=box,
                 size=float(pdfium_c.FPDFText_GetFontSize(raw, i)) * scale,
                 font=font,
