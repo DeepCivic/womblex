@@ -50,6 +50,7 @@ ROLE_SENSITIVITY: dict[str, Sensitivity] = {
     "normalised_text": "raw",
     "spellfix_text": "raw",
     "spellfix_corrections": "raw",
+    "spellfix_cells": "raw",
     "enrichment_entities": "raw",
     "enrichment_doc": "raw",
     "graph_edges": "raw",
