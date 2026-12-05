@@ -145,7 +145,7 @@ womblex/
 │   │   ├── evidence.py      # The shared evidence-reference columns, anchor levels, `evidence_check` labels, `evidence()` builder, legacy back-fill
 │   │   ├── pii_output.py    # pii_spans + clean_text parquet schemas + IO
 │   │   ├── normalise_output.py   # *.normalised_text.parquet schema + IO
-│   │   ├── spellfix_output.py    # *.spellfix_text.parquet + *.spellfix_corrections.parquet schemas + IO
+│   │   ├── spellfix_output.py    # *.spellfix_text / _corrections / _cells.parquet schemas + IO
 │   │   ├── quality_output.py     # *.chunk_quality.parquet schema + IO
 │   │   ├── embed_output.py  # *.embeddings.parquet schema + IO
 │   │   ├── graph_links_output.py # *.graph_links.parquet schema + IO, chunks digest, matching-links read

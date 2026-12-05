@@ -52,6 +52,7 @@ from womblex.store.run_stamp import (
     read_footer_stamp,
 )
 from womblex.store.spellfix_output import (
+    write_spellfix_cells,
     write_spellfix_corrections,
     write_spellfix_text,
 )
@@ -65,6 +66,7 @@ SIDECAR_WRITERS: list[tuple[object, str]] = [
     (write_normalised_text, "normalise"),
     (write_spellfix_text, "spellfix"),
     (write_spellfix_corrections, "spellfix"),
+    (write_spellfix_cells, "spellfix"),
     (write_enrichment_entities_shard, "enrich"),
     (write_enrichment_meta_shard, "enrich"),
     (write_graph_edges_shard, "enrich"),

@@ -54,7 +54,7 @@ pii (post_enrich.)   run_pii_cleaning       chunks + enrichment        chunk tex
 |---|---|---|---|
 | `layout` | `.elements`, `._manifest` (plus the source documents) | `.layout_regions` (its fingerprint decides the skip) | `.layout_regions`, replaced in place |
 | `normalise` | `.elements`, `.table_cells`, `._manifest` | — | `.normalised_text` |
-| `spellfix` | `.elements`, `.table_cells`, `._manifest` | `.normalised_text` (chains on it when present) | `.spellfix_text`, `.spellfix_corrections` |
+| `spellfix` | `.elements`, `.table_cells`, `._manifest` | `.normalised_text` (chains on it when present) | `.spellfix_text`, `.spellfix_corrections`, `.spellfix_cells` |
 | `enrich` | `.elements`, `._manifest` | `text_source` overlay (strict); `.chunks` (adds mention→chunk edges) | `.enrichment_entities`, `.enrichment_meta`, `.graph_edges` (+ `.enrichment_doc` when `persist_document` or `chunking_model`) |
 | `chunk` | `.elements`, `.table_cells`, `._manifest` | `text_source` overlay (strict); `.enrichment_doc` when `chunking_model` is set | `.chunks` |
 | `graph-refresh` | `.enrichment_entities`, `.chunks`, `._manifest` | — | `.graph_links` |
