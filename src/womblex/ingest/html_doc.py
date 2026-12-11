@@ -9,9 +9,12 @@ runs of whitespace collapsed as a browser would render them. ``script``,
 
 A page that marks its content with ``<main>`` is read inside it only: site
 menus, banners and footers sit outside it and would otherwise outnumber the
-content on a short page. A page without ``<main>`` is read whole. ``nav``,
-``form`` and ``button`` are skipped everywhere: they hold navigation and
-controls (search boxes, feedback widgets), not document text.
+content on a short page. A page without ``<main>`` is read whole. ``nav``
+and ``form`` are skipped everywhere: they hold navigation and controls
+(search boxes, feedback widgets), not document text. A ``button``'s own text
+is a control's label and is skipped too, but a heading in it is kept: an
+accordion writes its section titles as ``<button><h3>Title</h3></button>``
+or ``<h3><button>Title</button></h3>``.
 
 An ``<img>`` with alt text becomes a ``caption`` element holding that text
 verbatim (``alt_text`` too, ``meta["source_tag"] = "img"``), in place, so a
@@ -35,7 +38,7 @@ from typing import cast
 from womblex.ingest.elements import Cell, Element, ElementKind
 from womblex.ingest.extract import ExtractionMetadata, ExtractionResult, PageResult
 
-_SKIP = {"script", "style", "head", "template", "noscript", "nav", "form", "button"}
+_SKIP = {"script", "style", "head", "template", "noscript", "nav", "form"}
 _DECORATIVE_ROLES = {"presentation", "none"}
 _HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
 # Containers whose own text, outside any nested block, is a paragraph.
@@ -88,6 +91,7 @@ class _Collector(HTMLParser):
         self._main_only = main_only
         self._main = 0
         self._skip = 0
+        self._button = 0  # open <button>s: only heading text inside one is read
         self._kind: ElementKind | None = None
         self._buf: list[str] = []
         self._pre = False
@@ -154,6 +158,11 @@ class _Collector(HTMLParser):
             self._skip += 1
         if self._skip:
             return
+        if tag == "button":
+            self._button += 1
+            return
+        if self._button and not self._heading_tag_in_button(tag):
+            return
         if tag == "img":
             self._image(attrs)
         elif tag == "table" and self._table is not None:
@@ -211,6 +220,11 @@ class _Collector(HTMLParser):
             return
         if self._skip:
             return
+        if tag == "button":
+            self._button = max(0, self._button - 1)
+            return
+        if self._button and not (self._heading and (tag in _HEADINGS or tag in _IN_HEADING)):
+            return
         if self._nested:
             if tag == "table":
                 self._nested -= 1
@@ -233,7 +247,7 @@ class _Collector(HTMLParser):
             self._list_depth = max(0, self._list_depth - 1)
 
     def handle_data(self, data: str) -> None:
-        if self._skip or self._outside_main():
+        if self._skip or self._outside_main() or (self._button and not self._heading):
             return
         if self._cell is not None:
             self._cell.append(data)
@@ -241,6 +255,10 @@ class _Collector(HTMLParser):
             if self._kind is None and data.strip():
                 self._kind = "paragraph"  # text outside any block tag
             self._buf.append(data)
+
+    def _heading_tag_in_button(self, tag: str) -> bool:
+        """A heading (or a container continuing one) inside a button, outside a table."""
+        return self._table is None and (tag in _HEADINGS or (self._heading and tag in _IN_HEADING))
 
     def _spaced(self) -> None:
         if self._cell is not None:

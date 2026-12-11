@@ -225,3 +225,31 @@ class TestHtmlHeadingContainers:
         body = '<h2><div>Before <img src="i.png" alt="icon text"> after</div></h2><p>Body.</p>'
         got = [(e.kind, e.text) for e in _extract(tmp_path, body)]
         assert got == [("heading", "Before"), ("caption", "icon text"), ("heading", "after"), ("paragraph", "Body.")]
+
+
+class TestHtmlButtonHeadings:
+    def test_a_heading_inside_an_accordion_button_is_kept(self, tmp_path: Path) -> None:
+        body = (
+            '<button aria-controls="list">Collapse all</button>'
+            '<div class="accordion-tile"><button type="button" aria-expanded="false">'
+            '<h3 class="accordion-tile__title">\n\n  Case study 1\n</h3>'
+            '<span aria-hidden="true">Open</span></button>'
+            "<div><p>The entity suspended the procurement.</p></div></div>"
+        )
+        got = [(e.kind, e.text) for e in _extract(tmp_path, body)]
+        assert got == [("heading", "Case study 1"), ("paragraph", "The entity suspended the procurement.")]
+
+    def test_a_button_inside_a_heading_is_the_heading_text(self, tmp_path: Path) -> None:
+        body = '<h3><button aria-expanded="false"><span>Case study 2</span></button></h3><p>Body.</p>'
+        got = [(e.kind, e.text) for e in _extract(tmp_path, body)]
+        assert got == [("heading", "Case study 2"), ("paragraph", "Body.")]
+
+    def test_a_button_label_is_still_skipped(self, tmp_path: Path) -> None:
+        body = "<p>Before <button>Copy link</button> after.</p><button>Print <b>page</b></button><p>End.</p>"
+        got = [(e.kind, e.text) for e in _extract(tmp_path, body)]
+        assert got == [("paragraph", "Before after."), ("paragraph", "End.")]
+
+    def test_a_button_in_a_table_cell_is_still_skipped(self, tmp_path: Path) -> None:
+        body = "<table><tr><td>Value <button><h4>Sort</h4></button></td></tr></table>"
+        (table,) = _extract(tmp_path, body)
+        assert [c.value for c in table.cells] == ["Value"]
