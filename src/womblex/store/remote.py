@@ -90,8 +90,8 @@ def storage_options_from_env(
     The store-specific pair exists so a deployment can point s3fs at MinIO (a
     static key) **without** setting the ambient ``AWS_ACCESS_KEY_ID`` — which
     is process-global and, when set, disables boto3's instance-role resolution
-    for *every* client in the process, including the ``isaacus-sagemaker``
-    SigV4 signer (it would then sign MinIO's key against real SageMaker and
+    for *every* client in the process, including the SageMaker
+    transport's SigV4 signer (it would then sign MinIO's key against real SageMaker and
     403). Leaving ``AWS_ACCESS_KEY_ID`` unset lets that signer reach the EC2
     instance role, while s3fs still gets MinIO's key explicitly here.
     """

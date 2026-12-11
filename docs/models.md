@@ -80,9 +80,9 @@ Isaacus supplies three different kinds of thing, and only the last costs money.
 - **The Kanon-2 tokeniser: open source (Apache-2.0, per its Hugging Face card),
   local, no key.** Vendored in `_models/kanon-2-tokenizer/` from Hugging Face
   `isaacus/kanon-2-tokenizer`; it counts tokens offline for chunk sizes and
-  request packing. Beside it, the client SDKs `isaacus` (Apache-2.0) and
-  `isaacus-sagemaker` (MIT) are core dependencies that do nothing until a
-  deployment is declared.
+  request packing. Beside it, the client SDK `isaacus` (Apache-2.0) is a core
+  dependency that does nothing until a deployment is declared; on SageMaker its
+  requests go through Womblex's own transport (`providers/isaacus/sagemaker_http.py`).
 - **The Kanon-2 Enricher and Embedder: paid models, billed per call.** `kanon-2-enricher` (the `enrich` stage, and AI
   chunking through `chunking.chunking_model`) and `kanon-2-embedder` (the `embed`
   stage), through the hosted API (`ISAACUS_API_KEY`) or a SageMaker Marketplace

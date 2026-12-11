@@ -54,7 +54,7 @@
 #           "account_key": {"env": "AZURE_STORAGE_KEY"}}'
 #     # Leave AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY UNSET. Setting them is
 #     # process-global and disables boto3's instance-role resolution for the
-#     # isaacus-sagemaker SigV4 signer, which then signs the store key against
+#     # SageMaker transport's SigV4 signer, which then signs the store key against
 #     # SageMaker and 403s. Unset, SageMaker uses the EC2 instance role while
 #     # s3fs gets the store creds above. If the S3 store is reachable by the
 #     # SAME instance role (real AWS S3, not MinIO), leave the store vars unset
@@ -118,7 +118,7 @@ x-cloud-env: &cloud-env
   # Store credentials for s3fs, read store-specifically so the ambient
   # AWS_ACCESS_KEY_ID can stay UNSET. That matters in cloud: setting
   # AWS_ACCESS_KEY_ID is process-global and disables boto3's instance-role
-  # resolution for the isaacus-sagemaker SigV4 signer too (it would sign the
+  # resolution for the SageMaker transport's SigV4 signer too (it would sign the
   # store key against SageMaker and 403). Leaving it unset lets SageMaker use
   # the EC2 instance role while s3fs still gets these explicitly. The bundled
   # default is MinIO's static key; a cloud deployment on an instance role can

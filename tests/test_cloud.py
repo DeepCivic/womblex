@@ -59,7 +59,7 @@ def test_storage_options_prefers_store_specific_credentials(monkeypatch):
     """The store creds come from WOMBLEX_S3_* first, so a cloud deployment can
     give s3fs a MinIO/S3 key WITHOUT setting the process-global AWS_ACCESS_KEY_ID
     — which would otherwise clobber boto3's instance-role resolution for the
-    isaacus-sagemaker SigV4 signer and 403 (the cloud credential-conflict bug).
+    SageMaker transport's SigV4 signer and 403 (the cloud credential-conflict bug).
     """
     monkeypatch.delenv("AWS_ACCESS_KEY_ID", raising=False)
     monkeypatch.delenv("AWS_SECRET_ACCESS_KEY", raising=False)
