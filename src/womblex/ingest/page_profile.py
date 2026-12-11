@@ -27,7 +27,7 @@ from womblex.ingest.detect import (
 )
 
 if TYPE_CHECKING:
-    from womblex.ingest.pdf.types import Document
+    from womblex.ingest.pdf.types import Document, Page, PageImage
 
 
 @dataclass
@@ -40,7 +40,7 @@ class PageProfile:
     char_count: int
     image_count: int
     vector_drawings: int
-    has_text_layer: bool          # char_count > _MIN_TEXT_LENGTH
+    has_text_layer: bool          # long text, or short text that is the page's own (_text_layer_is_the_page)
     needs_ocr: bool               # no text layer but content exists (images/vectors)
     has_table_signal: bool        # text-pattern OR find_tables (permissive)
     has_form_signal: bool         # ≥10 short text spans (label-shape) or AcroForm widgets
@@ -59,6 +59,20 @@ class PageProfile:
         return "blank"
 
 
+# Images covering this share of a page make it a scan: a short text layer on it
+# is a stamp (a Bates number, "Page 5 of 40"), not the page's text.
+_SCAN_IMAGE_COVERAGE = 0.5
+
+
+def _text_layer_is_the_page(page: Page, images: list[PageImage], vector_drawings: int) -> bool:
+    """A short text layer is the page's own text: no scan image under it and no
+    text drawn as vector paths beside it (a cover, a section divider, a page
+    left blank). Either of those keeps the page on OCR."""
+    area = page.rect.width * page.rect.height
+    covered = sum(image.rect.width * image.rect.height for image in images)
+    return covered < _SCAN_IMAGE_COVERAGE * area and vector_drawings < _MIN_VECTOR_DRAWINGS
+
+
 def profile_pages(doc: Document) -> list[PageProfile]:
     """Build a PageProfile for every page in the document.
 
@@ -71,14 +85,17 @@ def profile_pages(doc: Document) -> list[PageProfile]:
     for page in doc:
         text = page.plain_text(dehyphenate=False).strip()
         char_count = len(text)
-        has_text_layer = char_count > _MIN_TEXT_LENGTH
-
-        image_count = len(page.images())
+        images = page.images()
+        image_count = len(images)
         has_image = image_count > 0
 
         vector_drawings = 0
-        if not has_text_layer and not has_image:
+        if char_count <= _MIN_TEXT_LENGTH and (char_count or not has_image):
             vector_drawings = len(page.drawings())
+
+        has_text_layer = char_count > _MIN_TEXT_LENGTH or (
+            char_count > 0 and _text_layer_is_the_page(page, images, vector_drawings)
+        )
 
         needs_ocr = (not has_text_layer) and (
             has_image or vector_drawings >= _MIN_VECTOR_DRAWINGS
