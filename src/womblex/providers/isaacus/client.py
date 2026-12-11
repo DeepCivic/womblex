@@ -4,11 +4,11 @@ One factory, :func:`make_isaacus_client`, covers both deployments:
 
 - **Hosted API** (default): the SDK reads ``ISAACUS_API_KEY``.
 - **SageMaker** (air-gapped, inside the customer's own AWS account): set
-  ``ISAACUS_SAGEMAKER_ENDPOINTS`` and the SDK is bootstrapped with
-  ``isaacus_sagemaker.IsaacusSageMakerRuntimeHTTPClient``, which proxies every
-  request through the endpoint's ``/invocations`` path. No API key is involved
-  — that HTTP client stamps a placeholder over ``ISAACUS_API_KEY`` when it is
-  unset, so the SDK's own key check passes.
+  ``ISAACUS_SAGEMAKER_ENDPOINTS`` and the SDK's HTTP client sends every request
+  through ``sagemaker_http.SageMakerTransport`` to the endpoint's
+  ``/invocations`` path, signed with AWS credentials. No API key is involved:
+  the SDK is handed a placeholder, which the transport never sends, and the
+  environment's ``ISAACUS_API_KEY`` is left as it was.
 
 Marketplace subscriptions are per model (``kanon-2-embedder``,
 ``kanon-2-enricher``, …) plus a universal one, so a deployment ranges from one
@@ -131,7 +131,7 @@ def misconfigured_endpoints_var() -> str | None:
 
 
 def is_model_served(model: str, endpoints: Iterable[SageMakerEndpoint]) -> bool:
-    """Whether some endpoint serves *model* (mirrors the integration's router)."""
+    """Whether some endpoint serves *model* (as the transport's router picks one)."""
     return any(e.models is None or model in e.models for e in endpoints)
 
 
@@ -206,18 +206,10 @@ def make_api_client():  # type: ignore[no-untyped-def]
 
 
 def make_sagemaker_client(endpoints: list[SageMakerEndpoint], models: Iterable[str]):  # type: ignore[no-untyped-def]
+    import httpx
     import isaacus
 
-    try:
-        from isaacus_sagemaker import (
-            IsaacusSageMakerRuntimeEndpoint,
-            IsaacusSageMakerRuntimeHTTPClient,
-        )
-    except ImportError as e:  # pragma: no cover - only on a broken/partial install
-        raise ImportError(
-            f"{ENDPOINTS_ENV} is set but the isaacus-sagemaker package could not be "
-            "imported. It is a core dependency; reinstall womblex."
-        ) from e
+    from womblex.providers.isaacus.sagemaker_http import SageMakerTransport
 
     missing = unserved_models(models)
     if missing:
@@ -230,35 +222,28 @@ def make_sagemaker_client(endpoints: list[SageMakerEndpoint], models: Iterable[s
 
     region = os.environ.get(REGION_ENV) or None
     profile = os.environ.get(PROFILE_ENV) or None
-    _require_region(endpoints, region, profile)
+    region = _require_region(endpoints, region, profile)
 
-    http_client = IsaacusSageMakerRuntimeHTTPClient(
-        endpoints=[
-            IsaacusSageMakerRuntimeEndpoint(
-                name=e.name,
-                region=e.region,
-                models=list(e.models) if e.models else None,
-            )
-            for e in endpoints
-        ],
-        region=region,
-        profile=profile,
-    )
+    transport = SageMakerTransport(endpoints, region=region, profile=profile)
     logger.info(
         "Isaacus client: SageMaker deployment — %s",
         ", ".join(e.describe() for e in endpoints),
     )
-    return isaacus.Isaacus(http_client=http_client)
+    return isaacus.Isaacus(api_key=_NO_API_KEY, http_client=httpx.Client(transport=transport))
+
+
+#: What the SDK is given as its key on SageMaker, where SigV4 signs instead.
+#: The transport drops the ``Authorization`` header it would ride in.
+_NO_API_KEY = "sagemaker-signs-with-aws-credentials"  # pragma: allowlist secret -- placeholder, not a key
 
 
 def _require_region(
     endpoints: list[SageMakerEndpoint], region: str | None, profile: str | None,
-) -> None:
-    """Fail early when no region resolves for an endpoint.
+) -> str | None:
+    """The default region, failing early when none resolves for some endpoint.
 
-    The integration asserts on the region only when building a request, which
-    surfaces as a bare ``AssertionError`` mid-run (and is skipped entirely
-    under ``python -O``). Resolving it here turns that into a fixable message.
+    Otherwise a missing region would surface only on the first request,
+    mid-run. Resolving it here turns that into a fixable message.
     """
     if region is None and any(not e.region for e in endpoints):
         # Only consult AWS for a default when some endpoint actually needs one.
@@ -275,6 +260,7 @@ def _require_region(
             f"{REGION_ENV} (or AWS_REGION), or append '@<region>' to the entry in "
             f"{ENDPOINTS_ENV}."
         )
+    return region
 
 
 def check_reachable(model: str, *, timeout: float = 10.0) -> None:

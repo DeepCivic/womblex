@@ -245,6 +245,7 @@ womblex/
 │   │   └── isaacus/
 │   │       ├── client.py        # Build the Isaacus SDK client (hosted API or private SageMaker)
 │   │       ├── deployment.py    # The `isaacus-api` and `isaacus-sagemaker` deployments
+│   │       ├── sagemaker_http.py # SageMakerTransport: SDK requests to SageMaker /invocations, SigV4-signed
 │   │       ├── enrichment.py    # IsaacusEnrichment, the kanon-2-enricher adapter
 │   │       └── embedding.py     # IsaacusEmbedding, the kanon-2-embedder adapter
 │   └── utils/
