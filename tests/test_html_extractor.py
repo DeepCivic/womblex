@@ -253,3 +253,44 @@ class TestHtmlButtonHeadings:
         body = "<table><tr><td>Value <button><h4>Sort</h4></button></td></tr></table>"
         (table,) = _extract(tmp_path, body)
         assert [c.value for c in table.cells] == ["Value"]
+
+
+class TestHtmlInlineMarks:
+    def _marked(self, elem) -> dict[str, list[str]]:
+        from womblex.ingest.inline_marks import MARK_KEYS, decode_ranges
+
+        return {k: [elem.text[s:e] for s, e in decode_ranges(elem.meta.get(k))] for k in MARK_KEYS if k in elem.meta}
+
+    def test_a_footnote_marker_keeps_the_text_and_records_its_place(self, tmp_path: Path) -> None:
+        (p,) = _extract(tmp_path, "<p>The bids were satisfactory<sup>2</sup> overall.</p>")
+        assert p.text == "The bids were satisfactory2 overall."
+        assert p.meta == {"superscript": "26-27"}
+
+    def test_ranges_follow_the_whitespace_collapse(self, tmp_path: Path) -> None:
+        body = "<p>\n   Area   of 40 m<sup> 2 </sup>\n\n and CO<sub>2</sub> output.<sup>[3]</sup></p>"
+        (p,) = _extract(tmp_path, body)
+        assert p.text == "Area of 40 m 2 and CO2 output.[3]"
+        assert self._marked(p) == {"superscript": ["2", "[3]"], "subscript": ["2"]}
+
+    def test_text_without_marks_has_no_mark_meta(self, tmp_path: Path) -> None:
+        for e in _extract(tmp_path, PAGE):
+            assert "superscript" not in e.meta and "subscript" not in e.meta
+
+    def test_marks_in_headings_and_preformatted_text(self, tmp_path: Path) -> None:
+        body = "<h2>Results<sup>a</sup></h2><pre>  x<sup>2</sup>\n  y</pre>"
+        heading, pre = _extract(tmp_path, body)
+        assert self._marked(heading) == {"superscript": ["a"]}
+        assert pre.text == "x2\n  y" and self._marked(pre) == {"superscript": ["2"]}
+
+    def test_an_unclosed_sup_ends_with_its_block(self, tmp_path: Path) -> None:
+        first, second = _extract(tmp_path, "<p>One<sup>1</p><p>Two plain.</p>")
+        assert self._marked(first) == {"superscript": ["1"]}
+        assert second.meta == {}
+
+    def test_an_image_inside_a_sup_splits_the_mark_with_the_block(self, tmp_path: Path) -> None:
+        a, cap, b = _extract(tmp_path, '<p>Note<sup>4 <img src="i.png" alt="dagger"> 5</sup> end.</p>')
+        assert (self._marked(a), cap.text, self._marked(b)) == ({"superscript": ["4"]}, "dagger", {"superscript": ["5"]})
+
+    def test_a_mark_in_a_table_cell_keeps_the_cell_text(self, tmp_path: Path) -> None:
+        (table,) = _extract(tmp_path, "<table><tr><td>Total<sup>1</sup></td></tr></table><p>After.</p>")[:1]
+        assert [c.value for c in table.cells] == ["Total1"]
