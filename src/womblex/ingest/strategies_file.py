@@ -21,6 +21,7 @@ from womblex.ingest.extract import (
     ExtractionResult,
     PageResult,
 )
+from womblex.ingest.inline_marks import SUBSCRIPT, SUPERSCRIPT, Range, marks_meta
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -42,6 +43,9 @@ class DocxExtractor:
     body — required for budget-statement / portfolio-document style
     files where prose and tables alternate and downstream consumers
     care which table follows which paragraph.
+
+    A run set superscript or subscript keeps its text in place; its range is
+    recorded on the paragraph's ``meta`` (``ingest/inline_marks.py``).
     """
 
     def extract_path(self, path: Path) -> ExtractionResult:
@@ -75,7 +79,7 @@ class DocxExtractor:
                 ))
                 elements.append(Element(
                     order=order, kind=kind, extractor="docx",
-                    text=para.text, confidence=0.9,
+                    text=para.text, confidence=0.9, meta=_run_marks(para),
                 ))
                 order += 1
             elif child.tag == qn("w:tbl"):
@@ -104,6 +108,47 @@ class DocxExtractor:
                 text_coverage=1.0 if page_text else 0.0,
             ),
         )
+
+
+def _run_marks(para: Any) -> dict[str, str]:
+    """``meta`` for *para*'s superscript and subscript runs, offsets into ``para.text``.
+
+    Empty where the runs do not join to exactly that text (content python-docx
+    reads another way), so a range never points at the wrong characters.
+    """
+    from docx.text.run import Run
+
+    marks: dict[str, list[Range]] = {}
+    pieces: list[str] = []
+    pos = 0
+    for item in para.iter_inner_content():
+        for run in [item] if isinstance(item, Run) else item.runs:
+            text = run.text
+            key = _vertical(run)
+            if key and text:
+                marks.setdefault(key, []).append((pos, pos + len(text)))
+            pieces.append(text)
+            pos += len(text)
+    if not marks or "".join(pieces) != para.text:
+        return {}
+    return marks_meta(para.text, marks)
+
+
+def _vertical(run: Any) -> str | None:
+    """A run's vertical alignment: its own, else its character style's, else that style's base's."""
+    fonts = [run.font]
+    style = run.style
+    while style is not None:
+        fonts.append(style.font)
+        style = style.base_style
+    for font in fonts:
+        if font.superscript:
+            return SUPERSCRIPT
+        if font.subscript:
+            return SUBSCRIPT
+        if font.superscript is False or font.subscript is False:
+            return None  # set to the baseline here, whatever a style says
+    return None
 
 
 def _body_blocks(parent: object, qn: object) -> Iterator[Any]:

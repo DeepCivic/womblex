@@ -578,3 +578,69 @@ class TestDocxExtractor:
         assert result.error is None
         table = next(e for e in result.elements if e.kind == "table")
         assert table.header_rows == [0]
+
+
+class TestDocxInlineMarks:
+    def _paragraph(self, tmp_path: Path, build) -> object:
+        docx = pytest.importorskip("docx")
+        d = docx.Document()
+        build(d, d.add_paragraph())
+        path = tmp_path / "marks.docx"
+        d.save(path)
+        (elem,) = DocxExtractor().extract_path(path).elements
+        return elem
+
+    @staticmethod
+    def _marked(elem) -> dict[str, list[str]]:
+        from womblex.ingest.inline_marks import MARK_KEYS, decode_ranges
+
+        return {k: [elem.text[s:e] for s, e in decode_ranges(elem.meta.get(k))] for k in MARK_KEYS if k in elem.meta}
+
+    def test_direct_superscript_and_subscript_runs(self, tmp_path: Path) -> None:
+        def build(d, p) -> None:
+            p.add_run("Satisfactory")
+            p.add_run("2").font.superscript = True
+            p.add_run(" levels of CO")
+            p.add_run("2").font.subscript = True
+            p.add_run(".")
+
+        elem = self._paragraph(tmp_path, build)
+        assert elem.text == "Satisfactory2 levels of CO2."
+        assert elem.meta == {"superscript": "12-13", "subscript": "26-27"}
+
+    def test_a_character_style_and_its_base_style_are_read(self, tmp_path: Path) -> None:
+        from docx.enum.style import WD_STYLE_TYPE
+        from docx.oxml import parse_xml
+        from docx.oxml.ns import nsdecls
+
+        def build(d, p) -> None:
+            base = d.styles.add_style("Note Base", WD_STYLE_TYPE.CHARACTER)
+            base.font.superscript = True
+            ref = d.styles.add_style("Note Ref", WD_STYLE_TYPE.CHARACTER)
+            ref.base_style = base
+            p.add_run("Guidelines")
+            p.add_run("3").style = ref
+            plain = p.add_run(" and 4")
+            plain.style = ref
+            # Set back to the baseline on the run itself (python-docx's False only removes the setting).
+            plain._r.get_or_add_rPr().append(parse_xml(f'<w:vertAlign {nsdecls("w")} w:val="baseline"/>'))
+
+        elem = self._paragraph(tmp_path, build)
+        assert elem.text == "Guidelines3 and 4"
+        assert self._marked(elem) == {"superscript": ["3"]}
+
+    def test_offsets_count_hyperlink_text(self, tmp_path: Path) -> None:
+        from docx.oxml import parse_xml
+        from docx.oxml.ns import nsdecls
+
+        def build(d, p) -> None:
+            p.add_run("See ")
+            p._p.append(parse_xml(f'<w:hyperlink {nsdecls("w")}><w:r><w:t>the guide</w:t></w:r></w:hyperlink>'))
+            p.add_run("5").font.superscript = True
+
+        elem = self._paragraph(tmp_path, build)
+        assert elem.text == "See the guide5" and self._marked(elem) == {"superscript": ["5"]}
+
+    def test_a_paragraph_without_marks_has_none(self, tmp_path: Path) -> None:
+        elem = self._paragraph(tmp_path, lambda d, p: p.add_run("Plain text only."))
+        assert elem.meta == {}
