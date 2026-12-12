@@ -17,9 +17,9 @@ from womblex.utils.deployment_choice import choice_problems, deployment_of, pick
 from womblex.utils.model_check import SCOPE_CHUNK, SCOPE_EMBED, SCOPE_ENRICH, check_models, check_registered
 
 #: The digest of a config that sets no `deployment`. A setting that changes what a run
-#: writes moves it (the `stats` section and the `linking` register fields last did); an
+#: writes moves it (`normalise.footnote_markers` last did, after the `stats` section); an
 #: unset `deployment` must not.
-DEFAULT_DIGEST = "sha256:d2063d967c890adc4d973eddd550500dd827920036ce4909b3355e28559dfb01"
+DEFAULT_DIGEST = "sha256:07c39c52df3f51726537c9eb3244d3d49ed6f0c5815449603827964216170b9c"
 
 
 def _default() -> WomblexConfig:

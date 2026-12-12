@@ -20,6 +20,7 @@ from pathlib import Path
 
 from womblex.config import NormaliseConfig
 from womblex.ingest.elements import TEXT_KINDS
+from womblex.ingest.inline_marks import SUPERSCRIPT, decode_ranges
 from womblex.process.chunk_stage import _batch_bases, _load_elements
 from womblex.process.normalise import NormaliseTransforms, normalise_text
 from womblex.store.checkpoint import CheckpointManager
@@ -59,6 +60,7 @@ def normalise_shards(
         collapse_whitespace=config.collapse_whitespace,
         despace_page_marker=config.despace_page_marker,
         substitutions=dict(config.substitutions),
+        footnote_markers=config.footnote_markers,
     )
 
     batches_written = 0
@@ -110,7 +112,7 @@ def _normalise_batch(
         for e in elements:
             if e.kind not in TEXT_KINDS or not e.text:
                 continue
-            text, n = normalise_text(e.text, e.kind, transforms)
+            text, n = normalise_text(e.text, e.kind, transforms, decode_ranges(e.meta.get(SUPERSCRIPT)))
             if n:
                 n_changed += 1
             rows.append({

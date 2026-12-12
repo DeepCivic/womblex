@@ -26,6 +26,9 @@ v1 scope (intra-element):
 - :func:`apply_substitutions` — literal replacements for known
   letterhead / font-map typos. Empty by default: corpus-driven, never
   hardcoded into core.
+- :func:`drop_footnote_markers` — remove the raised runs the extractor
+  recorded (``meta["superscript"]``) that read as footnote markers, so
+  ``satisfactory2`` reads ``satisfactory``. Off by default.
 
 Deferred (cross-element, needs a reassembly join-hint): re-joining
 redaction-induced paragraph breaks — the PDF text layer returns text either side of
@@ -37,6 +40,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 # Horizontal-whitespace runs (never newlines — line structure is meaningful
@@ -73,6 +77,7 @@ class NormaliseTransforms:
     collapse_whitespace: bool = True
     despace_page_marker: bool = True
     substitutions: dict[str, str] = field(default_factory=dict)
+    footnote_markers: bool = False
 
 
 def collapse_whitespace(text: str) -> tuple[str, int]:
@@ -158,19 +163,87 @@ def apply_substitutions(text: str, substitutions: dict[str, str]) -> tuple[str, 
             n += count
     return text, n
 
+# Footnote markers (see `drop_footnote_markers`). What a raised run must be to
+# read as one: a bare number or list of them (`1,2`, `1-3`), a bracketed number
+# or letter, footnote symbols, or a single letter. The section sign is left out: a raised one is rare and it is
+# kept out of this repository's text.
+_NOTE_NUMBER = re.compile(r"\d{1,3}(?:[,–-]\d{1,3})*,?")
+_NOTE_BRACKETED = re.compile(r"\[\d{1,3}\]|\(\d{1,3}\)|\([a-z]\)|[*†‡¶#]{1,3}")
+_NOTE_LETTER = re.compile(r"[a-z]")
+# A word's closing punctuation, which a marker may follow as it follows a letter.
+_CLOSERS = frozenset(".,;:!?)]}%'\"’”…")
+# A unit a raised 2 or 3 is the power of (`40 m2` is square metres, not a note).
+_UNIT_BEFORE = re.compile(r"(?<![^\W\d_])(?:m|cm|mm|km|ft)$")
+_NUMBER_BEFORE = re.compile(r"[\d.,]+$")
 
-def normalise_text(text: str, kind: str, transforms: NormaliseTransforms) -> tuple[str, int]:
+
+def _is_footnote_marker(text: str, start: int, end: int) -> bool:
+    if start <= 0 or end > len(text):
+        return False  # at a block's start it is a footnote's own label, which is kept
+    mark, before = text[start:end], text[start - 1]
+    if before.isspace():
+        return False
+    if _NOTE_BRACKETED.fullmatch(mark):
+        return True
+    word_end = before.isalpha() or before in _CLOSERS
+    if _NOTE_LETTER.fullmatch(mark):
+        return word_end  # after a digit it is an ordinal or a part (`1st`, `4a`)
+    if not _NOTE_NUMBER.fullmatch(mark):
+        return False
+    if before.isdigit():
+        # A power is short and raised over a short base (`10`, `2`); after a
+        # longer number (`2020`, `597.0`), or three digits long, it is a note.
+        base = _NUMBER_BEFORE.search(text, 0, start)
+        return len(mark) > 2 or (base is not None and len(base.group()) > 2)
+    if mark in ("2", "3") and _UNIT_BEFORE.search(text, 0, start):
+        return False
+    return word_end
+
+
+def drop_footnote_markers(text: str, superscripts: Sequence[tuple[int, int]]) -> tuple[str, int]:
+    """Remove each superscript range of *text* that reads as a footnote marker.
+
+    *superscripts* are the extractor's ``meta["superscript"]`` ranges into
+    *text* (``ingest/inline_marks.py``). A marker is footnote symbols, a
+    bracketed number or letter, or a bare number, number list or letter raised
+    directly after a word. A raised 2 or 3 after a unit (``m2``) and a short
+    number over a short base (``106``, ten to the sixth) are powers, a letter after a digit is an ordinal
+    or a part, and a raised number opening a block is a footnote's own label;
+    those stay. A marker with a word straight after it (``agency)1is``) leaves a
+    space; otherwise nothing.
+    """
+    out: list[str] = []
+    last = n = 0
+    for start, end in sorted(superscripts):
+        if start < last or not _is_footnote_marker(text, start, end):
+            continue
+        after = text[end:end + 1]
+        out.append(text[last:start] + (" " if after.isalnum() else ""))
+        last = end
+        n += 1
+    out.append(text[last:])
+    return "".join(out), n
+
+
+def normalise_text(
+    text: str, kind: str, transforms: NormaliseTransforms,
+    superscripts: Sequence[tuple[int, int]] = (),
+) -> tuple[str, int]:
     """Apply the enabled transforms to one element's text in fixed order.
 
     ``kind`` is the element kind (``ElementKind``); ``despace_page_marker``
     only fires on page-furniture kinds (``footer`` / ``header``) where the
     spaced-glyph artefact occurs, so it can't damage body prose containing
-    the word "page".
+    the word "page". *superscripts* are the element's raised ranges, read by
+    ``footnote_markers`` first, while they still index *text*.
     """
     if not text:
         return text, 0
 
     total = 0
+    if transforms.footnote_markers and superscripts:
+        text, n = drop_footnote_markers(text, superscripts)
+        total += n
     if transforms.unicode_hygiene:
         text, n = normalise_unicode(text)
         total += n
@@ -191,6 +264,7 @@ __all__ = [
     "apply_substitutions",
     "collapse_whitespace",
     "despace_page_marker",
+    "drop_footnote_markers",
     "normalise_text",
     "normalise_unicode",
 ]

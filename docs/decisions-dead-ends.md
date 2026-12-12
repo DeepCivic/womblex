@@ -387,8 +387,9 @@ Approaches tried and abandoned, library-general limitations, and the deferred ba
   elements (distinct sidecar, resolving the `*.clean_text.parquet` collision —
   this is the *cleaning* layer, PII's is the *masking* layer). v1 covers
   intra-element transforms: inline-whitespace collapse, `3|P age` footer-glyph
-  despacing, and config-driven letterhead/font-map substitutions. **Still
-  deferred:**
+  despacing, config-driven letterhead/font-map substitutions, and (opt-in,
+  `footnote_markers`) dropping footnote markers off the superscript ranges
+  extraction records. **Still deferred:**
   - *Re-joining redaction-induced paragraph breaks* — a cross-element op; needs
     a reassembly join-hint (`reassemble_narrative` decides the `\n\n` boundary),
     not an intra-element text edit. Not yet wired.

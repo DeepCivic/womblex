@@ -91,6 +91,7 @@ normalise:
   collapse_whitespace: true   # Collapse space/tab runs to one; strip trailing (newlines kept).
   despace_page_marker: true   # Heal '3|P age' footers → '3|Page' (footer/header kinds only).
   # substitutions: {}         # Literal {find: replace} for known letterhead/font-map typos.
+  # footnote_markers: false   # Drop raised footnote markers ('satisfactory2' → 'satisfactory').
 
 # Dictionary-gated OCR character-confusion repair (`womblex spellfix --shards`).
 # Separate, opt-in op (distinct from `normalise`). Reads `*.elements.parquet`
