@@ -269,7 +269,7 @@ _BLOCK_TYPE_TO_KIND: dict[str, ElementKind] = {
 
 def _block_to_element(b: TextBlock, page: int, extractor: str, order: int) -> Element:
     kind = _BLOCK_TYPE_TO_KIND.get(b.block_type, "paragraph")
-    meta: dict[str, str] = {}
+    meta: dict[str, str] = dict(b.meta)
     if b.block_type not in TEXT_KINDS and b.block_type not in ("figure",):
         meta["block_type"] = b.block_type
     return Element(

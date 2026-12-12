@@ -128,13 +128,21 @@ class Word(NamedTuple):
 
 @dataclass(frozen=True)
 class Span:
-    """A run of characters sharing one font and size."""
+    """A run of characters sharing one font and size.
+
+    ``origin`` is its first visible character's baseline origin and
+    ``direction`` its writing direction (a unit vector, left to right
+    ``(1, 0)``), both in top-left page space: what a caller needs to tell a
+    raised or lowered span from the line around it.
+    """
 
     text: str
     bbox: Rect
     size: float
     font: str
     bold: bool
+    origin: tuple[float, float] | None = None
+    direction: tuple[float, float] = (1.0, 0.0)
 
 
 @dataclass(frozen=True)

@@ -17,6 +17,7 @@ import numpy as np
 
 from womblex.ingest.detect import DocumentProfile, DocumentType
 from womblex.ingest.elements import Cell, Element, FieldEntry  # noqa: F401 (re-exported)
+from womblex.ingest.inline_marks import SUBSCRIPT, SUPERSCRIPT, Range, marks_meta, shift_ranges
 from womblex.ingest.views import (  # re-exported for back-compat
     ExtractionMetadata,  # noqa: F401
     ExtractionResult,
@@ -32,7 +33,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from womblex.ingest.layout_step import LayoutSettings
-    from womblex.ingest.pdf.types import Document, FoundTable, Page, Rect
+    from womblex.ingest.pdf.types import Document, FoundTable, Page, Rect, Span
 
 logger = logging.getLogger(__name__)
 
@@ -389,15 +390,22 @@ def _build_text_blocks(
         block_text = ""
         max_font_size = 0.0
         any_bold = False
+        marks: dict[str, list[Range]] = {}
         for line in block.lines:
             line_text = "".join(span.text for span in line.spans)
             if block_text and line_text and not _ends_joined(block_text):
                 block_text += " "
+            at = len(block_text)
+            for span, mark in zip(line.spans, _span_marks(line.spans), strict=True):
+                if mark:
+                    marks.setdefault(mark, []).append((at, at + len(span.text)))
+                at += len(span.text)
             block_text += line_text
             for span in line.spans:
                 max_font_size = max(max_font_size, span.size)
                 any_bold = any_bold or span.bold
 
+        lead = len(block_text) - len(block_text.lstrip())
         block_text = block_text.strip()
         if not block_text:
             continue
@@ -405,9 +413,53 @@ def _build_text_blocks(
         block_type = _classify_native_block(
             block_text, max_font_size, any_bold, pos.y
         )
-        blocks.append(TextBlock(text=block_text, position=pos, block_type=block_type, confidence=0.9))
+        meta = marks_meta(block_text, {k: shift_ranges(v, -lead) for k, v in marks.items()})
+        blocks.append(TextBlock(
+            text=block_text, position=pos, block_type=block_type, confidence=0.9, meta=meta,
+        ))
 
     return blocks
+
+
+#: A span at most this fraction of its line's body size, with its baseline at
+#: least _MARK_RISE body sizes above the body's (or _MARK_DROP below), is a
+#: superscript (subscript). Word sets both at about two thirds of the size,
+#: raised a third and lowered about a seventh; a smaller span on the body's
+#: baseline (small capitals, a size change) is neither.
+_MARK_SIZE = 0.85
+_MARK_RISE = 0.2
+_MARK_DROP = 0.08
+
+
+def _span_marks(spans: Sequence[Span]) -> list[str | None]:
+    """Each span's mark (``superscript``, ``subscript`` or None) against its line's body text.
+
+    The body is the size most of the line's visible characters are set in, and
+    its baseline that of the first span in that size. Measured across the
+    writing direction, so a rotated line is read the same way.
+    """
+    weights: dict[float, int] = {}
+    for span in spans:
+        weights[span.size] = weights.get(span.size, 0) + len(span.text.strip())
+    out: list[str | None] = [None] * len(spans)
+    if not any(weights.values()):
+        return out
+    body = max(weights, key=lambda size: weights[size])
+    base = next(s for s in spans if s.size == body and s.text.strip())
+    if base.origin is None:
+        return out
+    across = (-base.direction[1], base.direction[0])
+    for i, span in enumerate(spans):
+        if span.origin is None or not span.text.strip() or span.size > _MARK_SIZE * body:
+            continue
+        if span.direction != base.direction:
+            continue
+        offset = (span.origin[0] - base.origin[0]) * across[0] + (span.origin[1] - base.origin[1]) * across[1]
+        if offset <= -_MARK_RISE * body:
+            out[i] = SUPERSCRIPT
+        elif offset >= _MARK_DROP * body:
+            out[i] = SUBSCRIPT
+    return out
 
 
 # ---------------------------------------------------------------------------

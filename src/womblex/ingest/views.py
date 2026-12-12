@@ -70,6 +70,8 @@ class TextBlock:
     position: Position
     block_type: str
     confidence: float
+    #: Element ``meta`` the block carries through (superscript / subscript ranges).
+    meta: dict[str, str] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------
