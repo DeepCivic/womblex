@@ -189,3 +189,53 @@ def test_rotated_page_cell_boxes_are_in_the_displayed_frame(tmp_path) -> None:
     for row in table.cell_boxes:
         for b in row:
             assert b is None or (t.x0 <= b.x0 and t.y0 <= b.y0 and b.x1 <= t.x1 and b.y1 <= t.y1)
+
+
+# -- a space pdfium generates (a point box) is seated on its row before pdfplumber reads cells -----------------------
+
+def _char(text, x0, x1, y0=100.0, y1=110.0, size=10.0, font="ArialMT"):
+    from womblex.ingest.pdf._text import Char
+
+    return Char(text, Rect(x0, y0, x1, y1), size, font, False)
+
+
+def _generated_space(x, y):
+    from womblex.ingest.pdf._text import Char
+
+    return Char(" ", Rect(x, y, x, y), 1.0, "", False)
+
+
+def _cell_text(chars):
+    from pdfplumber.utils import extract_text
+
+    return extract_text(_tables.char_dicts(chars))
+
+
+def _must_be(space):
+    # "must" and "be" 2.9 pt apart: under pdfplumber's 3 pt word gap, so only a space separates them
+    return [_char("m", 0, 8), _char("u", 8, 13), _char("s", 13, 18), _char("t", 18, 21), space,
+            _char("b", 23.9, 29), _char("e", 29, 34)]
+
+
+def test_a_generated_space_mid_row_separates_the_words_it_stands_between() -> None:
+    assert _cell_text(_must_be(_generated_space(18.5, 108.0))) == "must be"
+
+
+def test_without_the_seating_pdfplumber_runs_those_words_together(monkeypatch) -> None:
+    monkeypatch.setattr(_tables, "_seat_generated_spaces", lambda chars: chars)
+    assert _cell_text(_must_be(_generated_space(18.5, 108.0))) == "mustbe"
+
+
+def test_a_generated_space_off_the_row_and_a_real_space_are_left_where_they_are() -> None:
+    off = _generated_space(18.5, 140.0)
+    seated = _tables._seat_generated_spaces(_must_be(off))
+    assert seated[4] is off
+    real = _char(" ", 21, 23.9)
+    assert _tables._seat_generated_spaces(_must_be(real))[4] is real
+    assert _cell_text(_must_be(real)) == "must be"
+
+
+def test_a_generated_space_between_characters_on_different_rows_is_left_where_it_is() -> None:
+    chars = [_char("a", 0, 5), _char("b", 5, 10), _generated_space(10, 105.0),
+             _char("c", 0, 5, y0=120, y1=130), _char("d", 5, 10, y0=120, y1=130)]
+    assert _tables._seat_generated_spaces(chars)[2] is chars[2]
