@@ -304,7 +304,7 @@ def _ocr_text_block(
     )
 
 
-_FOOTER_PAGE_RE = re.compile(r"^\s*\d+\s*\|?\s*[Pｐ]\s*[aａ]\s*[gｇ]\s*[eｅ]\s*$", re.IGNORECASE)
+_FOOTER_PAGE_RE = re.compile(r"^\s*+\d++\s*+\|?\s*+[Pｐ]\s*[aａ]\s*[gｇ]\s*[eｅ]\s*$", re.IGNORECASE)
 _PAGE_NUMBER_RE = re.compile(r"^\s*\d{1,3}\s*$")
 
 # Bare "1. " prefix excluded — in this corpus it's almost always a numbered
