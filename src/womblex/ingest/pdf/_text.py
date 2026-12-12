@@ -407,6 +407,8 @@ def _spans(line: _Line) -> tuple[Span, ...]:
         Span(
             text="".join(c.text for c in run), bbox=_union([c.box for c in run]),
             size=run[0].size, font=run[0].font, bold=run[0].bold,
+            origin=_origin(next((c for c in run if not c.text.isspace()), run[0])),
+            direction=run[0].direction,
         )
         for run in runs
     )

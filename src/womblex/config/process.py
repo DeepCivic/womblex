@@ -173,6 +173,14 @@ class NormaliseConfig(StrictModel):
         description="Literal {find: replace} fixes for known letterhead / font-map "
                     "typos. Empty by default — corpus-driven, never hardcoded in core.",
     )
+    footnote_markers: bool = Field(
+        default=False,
+        description="Drop raised footnote markers the extractor recorded as "
+                    "superscript ranges ('satisfactory2' -> 'satisfactory'). A raised "
+                    "2 or 3 after a unit, a power over a short base, an ordinal and a "
+                    "footnote's own leading label stay. Needs a re-extraction on a "
+                    "release that records the ranges.",
+    )
 
 
 class SpellfixConfig(StrictModel):

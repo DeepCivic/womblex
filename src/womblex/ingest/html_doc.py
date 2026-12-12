@@ -7,6 +7,11 @@ format adds no dependency. Inline markup is dropped and its text kept, with
 runs of whitespace collapsed as a browser would render them. ``script``,
 ``style`` and ``head`` content is not document text and is skipped.
 
+``<sup>`` and ``<sub>`` text stays where it is (``satisfactory<sup>2</sup>``
+is ``satisfactory2``) and its place is recorded as ``meta["superscript"]`` /
+``meta["subscript"]`` ranges (``ingest/inline_marks.py``); a block's end closes
+one left open. Table cells carry no ``meta``, so a mark inside one is not kept.
+
 A page that marks its content with ``<main>`` is read inside it only: site
 menus, banners and footers sit outside it and would otherwise outnumber the
 content on a short page. A page without ``<main>`` is read whole. ``nav``
@@ -37,6 +42,7 @@ from typing import cast
 
 from womblex.ingest.elements import Cell, Element, ElementKind
 from womblex.ingest.extract import ExtractionMetadata, ExtractionResult, PageResult
+from womblex.ingest.inline_marks import SUBSCRIPT, SUPERSCRIPT, Range, collapse_with_ranges, marks_meta
 
 _SKIP = {"script", "style", "head", "template", "noscript", "nav", "form"}
 _DECORATIVE_ROLES = {"presentation", "none"}
@@ -50,6 +56,7 @@ _IN_HEADING = {"div", "p", "section", "article"}
 # Tags that separate words when they occur inside a table cell, whose text is one value.
 _CELL_BREAKS = _BLOCKS | _HEADINGS | {"li", "ul", "ol", "pre", "br"}
 _WS = re.compile(r"\s+")
+_MARK_TAGS = {"sup": SUPERSCRIPT, "sub": SUBSCRIPT}
 _META_CHARSET = re.compile(rb"<meta[^>]+charset=[\"']?\s*([\w-]+)", re.IGNORECASE)
 
 
@@ -94,6 +101,10 @@ class _Collector(HTMLParser):
         self._button = 0  # open <button>s: only heading text inside one is read
         self._kind: ElementKind | None = None
         self._buf: list[str] = []
+        # Superscript / subscript ranges as offsets into the joined _buf, and
+        # the start offsets of the <sup> / <sub> elements still open.
+        self._marks: dict[str, list[Range]] = {}
+        self._open_marks: dict[str, list[int]] = {}
         self._pre = False
         self._heading = False  # an <h1>-<h6> is open: _IN_HEADING containers continue it
         self._list_depth = 0
@@ -106,14 +117,19 @@ class _Collector(HTMLParser):
         self._nested = 0
 
     # -- helpers -----------------------------------------------------------
-    def _flush(self) -> None:
-        text = "".join(self._buf)
-        text = text.strip() if self._pre else _WS.sub(" ", text).strip()
-        self._buf = []
+    def _flush(self, carry: bool = False) -> None:
+        raw = "".join(self._buf)
+        for key, starts in self._open_marks.items():
+            # A <sup> still open ends with the block, as a browser closes it there;
+            # with *carry* (an image inside the block) it resumes in the next one.
+            self._marks.setdefault(key, []).extend((start, len(raw)) for start in starts)
+            self._open_marks[key] = [0] * len(starts) if carry else []
+        text, marks = collapse_with_ranges(raw, self._marks, collapse=not self._pre)
+        self._buf, self._marks = [], {}
         if text and self._kind:
             self.elements.append(Element(
                 order=len(self.elements), kind=self._kind, extractor="html",
-                text=text, confidence=0.9,
+                text=text, confidence=0.9, meta=marks_meta(text, marks),
             ))
         self._kind = None
         self._heading = False
@@ -139,7 +155,7 @@ class _Collector(HTMLParser):
         # The image ends the block it sits in; text after it continues a block
         # of the same kind (a list item stays a list item).
         kind, heading = self._kind, self._heading
-        self._flush()
+        self._flush(carry=True)
         self.elements.append(Element(
             order=len(self.elements), kind="caption", extractor="html",
             text=alt, alt_text=alt, confidence=0.9, meta={"source_tag": "img"},
@@ -162,6 +178,9 @@ class _Collector(HTMLParser):
             self._button += 1
             return
         if self._button and not self._heading_tag_in_button(tag):
+            return
+        if tag in _MARK_TAGS:
+            self._open_marks.setdefault(_MARK_TAGS[tag], []).append(self._buf_len())
             return
         if tag == "img":
             self._image(attrs)
@@ -223,6 +242,11 @@ class _Collector(HTMLParser):
         if tag == "button":
             self._button = max(0, self._button - 1)
             return
+        if tag in _MARK_TAGS:
+            starts = self._open_marks.get(_MARK_TAGS[tag])
+            if starts:
+                self._marks.setdefault(_MARK_TAGS[tag], []).append((starts.pop(), self._buf_len()))
+            return
         if self._button and not (self._heading and (tag in _HEADINGS or tag in _IN_HEADING)):
             return
         if self._nested:
@@ -259,6 +283,9 @@ class _Collector(HTMLParser):
     def _heading_tag_in_button(self, tag: str) -> bool:
         """A heading (or a container continuing one) inside a button, outside a table."""
         return self._table is None and (tag in _HEADINGS or (self._heading and tag in _IN_HEADING))
+
+    def _buf_len(self) -> int:
+        return sum(len(part) for part in self._buf)
 
     def _spaced(self) -> None:
         if self._cell is not None:

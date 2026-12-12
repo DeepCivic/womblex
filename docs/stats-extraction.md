@@ -207,7 +207,9 @@ The file's sensitivity is `raw`: each row carries the text around its span
   counts something else (`the population of the 3 towns`).
 - A footnote marker run on to a number with no separator (`2020` then `88`
   extracted as `202088`) is read as that number. The text is verbatim from
-  extraction and is not repaired here.
+  extraction and is not repaired here. Where the source raised the marker
+  (HTML, DOCX or a native PDF page), `normalise.footnote_markers` drops it from
+  the normalised layer, which this stage reads under `text_source: normalised`.
 - Sentences are split on terminal punctuation followed by a capital letter. A
   cue binds to the figures of its own sentence only, so a `Source:` line under a
   paragraph is a cue row but is not carried onto that paragraph's figures.
