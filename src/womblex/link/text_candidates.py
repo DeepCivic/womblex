@@ -43,7 +43,8 @@ from womblex.link.reference import ReferenceEntity, ReferenceTable
 
 _WORD_RE = re.compile(r"\w+")
 # Between two words of one name: spaces, a line wrap, the punctuation names carry.
-_NAME_GAP_RE = re.compile(r"[^\S\n]*[.,&'’()\-/]?[^\S\n]*\n?[^\S\n]*[(]?")
+# Possessive runs: a space run is never split between them (cubic backtracking).
+_NAME_GAP_RE = re.compile(r"[^\S\n]*+[.,&'’()\-/]?[^\S\n]*+\n?[^\S\n]*+[(]?")
 _HONORIFICS = frozenset({
     "mr", "mrs", "ms", "miss", "mx", "dr", "prof", "professor", "sir", "dame", "hon",
     "cr", "councillor", "senator", "minister", "justice", "judge", "commissioner",

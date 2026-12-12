@@ -102,7 +102,7 @@ _HEADER_SCALE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 _FORMAT_LOCALE_RE = re.compile(r"\[\$(?P<sym>[^\-\]]*)")
 
 # `Value (AUD)` — the column naming its own currency.
-_PAREN_CODE_RE = re.compile(r"\(\s*\$?\s*([A-Z]{3})\s*\)")
+_PAREN_CODE_RE = re.compile(r"\(\s*+\$?\s*+([A-Z]{3})\s*+\)")
 
 
 def header_currency(header: str, default: str) -> tuple[str | None, str | None]:

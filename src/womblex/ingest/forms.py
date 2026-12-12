@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 _FORM_LABEL_RE = re.compile(r"^[A-Z][A-Za-z0-9 /'\-()&]{0,49}:?$")
 _LIST_MARKER_RE = re.compile(r"^([A-Za-z]\)|\(.+\))$")
 _URL_LABEL_LOWER = {"http", "https", "ftp", "file", "ssh", "mailto"}
-_FORM_PAIR_GAP_RE = re.compile(r"^([A-Z]\S?(?:.{0,48}?\S)?)\s{2,}(\S.+?)\s*$")
+_FORM_PAIR_GAP_RE = re.compile(r"^([A-Z]\S?(?:.{0,48}?\S)?)\s{2,}(\S.*\S|\S.)\s*+$")
 
 # Labels that recur in Australian regulatory letter prose and aren't real
 # form fields — see docs/decisions.md "Element-kind classification".
