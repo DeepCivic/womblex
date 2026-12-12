@@ -39,6 +39,16 @@ class TestSpanMarks:
         spans = [_span("Area of 40 m", 11, 100), _span("2", 7, 96.3), _span(" of CO", 11, 100), _span("2", 7, 101.5)]
         assert _span_marks(spans) == [None, "superscript", None, "subscript"]
 
+    def test_a_note_sized_marker_beside_a_large_heading_is_a_superscript(self) -> None:
+        # 3.6pt is 0.15 of the 24pt heading but 0.42 of the 8.6pt marker itself.
+        assert _span_marks([_span("and tax consolidated groups", 24, 200), _span("9", 8.6, 196.4)]) == [
+            None, "superscript",
+        ]
+
+    def test_a_slightly_raised_small_span_is_not_a_superscript(self) -> None:
+        # 1pt is under a third of the 6pt span and under 0.2 of the 11pt body.
+        assert _span_marks([_span("Body text", 11, 100), _span("note", 6, 99)]) == [None, None]
+
     def test_small_text_on_the_baseline_is_neither(self) -> None:
         assert _span_marks([_span("Normal text ", 11, 100), _span("SMALL CAPS", 8, 100)]) == [None, None]
 
@@ -92,6 +102,12 @@ class TestPdfMarks:
         canvas.save()
         (block,) = _blocks(path)
         assert block.text == "Guidelines3 apply." and _marked(block) == {"superscript": ["3"]}
+
+    def test_a_marker_on_a_heading_is_recorded(self, tmp_path) -> None:
+        builder = PdfBuilder(tmp_path / "heading.pdf").page()
+        _inline(builder, 72, 200, [("and tax consolidated groups", 24, 0), ("9", 8.6, 3.6)])
+        (block,) = _blocks(builder.save())
+        assert block.text == "and tax consolidated groups9" and _marked(block) == {"superscript": ["9"]}
 
     def test_a_page_without_marks_has_no_mark_meta(self, tmp_path) -> None:
         builder = PdfBuilder(tmp_path / "plain.pdf").page()
