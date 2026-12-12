@@ -54,6 +54,41 @@ def test_homoglyph_is_length_preserving():
     assert len(fixed) == len(text)
 
 
+def test_ligature_placeholder_is_repaired_to_the_one_dictionary_word():
+    # A PDF font with no Unicode mapping for its ligature glyphs: every extractor returns U+FFFD.
+    fixed, corr = repair_text("The implementa\ufffdon of the policy se\ufffdngs.", ligatures=True)
+    assert fixed == "The implementation of the policy settings."
+    assert [(c.original, c.corrected, c.method) for c in corr] == [
+        ("implementa\ufffdon", "implementation", "ligature"), ("se\ufffdngs", "settings", "ligature")]
+
+
+def test_ligature_placeholders_repair_several_in_one_word_and_keep_case():
+    fixed, _ = repair_text("Compe\ufffd\ufffdon between en\ufffd\ufffdes. RECOMMENDA\ufffdON", ligatures=True)
+    assert fixed == "Competition between entities. RECOMMENDATION"
+
+
+def test_ligature_placeholder_with_no_dictionary_reading_is_left_verbatim():
+    text = "A zq\ufffdxv token."
+    fixed, corr = repair_text(text, ligatures=True)
+    assert fixed == text and corr == []
+
+
+def test_ligature_repair_is_off_unless_asked():
+    # Outside a PDF text layer U+FFFD is usually an encoding error: here naïve with its ï lost. Read as a
+    # ligature it becomes a real but wrong word ("native"), so the default leaves it alone.
+    text = "A na\ufffdve reading and the implementa\ufffdon."
+    fixed, corr = repair_text(text)
+    assert fixed == text and corr == []
+
+
+def test_text_without_placeholders_is_tokenised_as_before():
+    # U+FFFD joining the word pattern must not change anything for ordinary text.
+    for ligatures in (False, True):
+        fixed, corr = repair_text("The chi1d and the colour.", ligatures=ligatures)
+        assert fixed == "The child and the colour."
+        assert [c.method for c in corr] == ["homoglyph"]
+
+
 def test_valid_word_is_never_touched():
     fixed, corr = repair_text("The colour of our neighbourhood.")
     assert fixed == "The colour of our neighbourhood."
@@ -95,11 +130,11 @@ def test_in_dictionary_proper_noun_untouched_under_tier_b():
 # ---------------------------------------------------------------------------
 
 
-def _elem_row(order: int, text: str, kind: str = "paragraph") -> dict:
+def _elem_row(order: int, text: str, kind: str = "paragraph", extractor: str = "native") -> dict:
     row = {f.name: None for f in ELEMENT_SCHEMA}
     row.update({
         "source_hash": DOC, "elem_order": order, "kind": kind,
-        "extractor": "native", "confidence": 1.0, "page": 1, "text": text,
+        "extractor": extractor, "confidence": 1.0, "page": 1, "text": text,
     })
     return row
 
@@ -151,6 +186,22 @@ def test_spellfix_shards_leaves_raw_elements_untouched(tmp_path: Path):
     assert raw.column("text").to_pylist() == ["The chi1d is fine."]
 
 
+def test_spellfix_shards_repair_ligatures_only_in_pdf_text_layer(tmp_path: Path):
+    base = _build_elements_shard(tmp_path, [
+        _elem_row(0, "The implementa\ufffdon of a na\ufffdve plan.", extractor="native_text"),
+        _elem_row(1, "The implementa\ufffdon of a na\ufffdve plan.", extractor="html"),
+        _elem_row(2, "The implementa\ufffdon of a na\ufffdve plan.", extractor="ocr_paddle"),
+    ])
+    spellfix_shards(tmp_path, SpellfixConfig(enabled=True))
+
+    overlay = read_spellfix_text(spellfix_text_path_for(base))
+    by_order = dict(zip(overlay.column("elem_order").to_pylist(), overlay.column("text").to_pylist()))
+    # In a PDF text layer the placeholder is a ligature; "na\ufffdve" -> "native" is the accepted cost there.
+    assert by_order[0] == "The implementation of a native plan."
+    assert by_order[1] == "The implementa\ufffdon of a na\ufffdve plan."
+    assert by_order[2] == "The implementa\ufffdon of a na\ufffdve plan."
+
+
 def test_spellfix_chains_off_normalised_layer(tmp_path: Path):
     # Element has both a normalise-target (double space) and an OCR error.
     base = _build_elements_shard(tmp_path, [_elem_row(0, "The  chi1d is fine.")])
@@ -187,3 +238,61 @@ def test_overlay_flows_into_reassembled_narrative(tmp_path: Path):
 
     # This is the exact text both the chunker and the enricher would consume.
     assert narrative == "The child is fine.\n\nSecond plan line."
+
+
+# ---------------------------------------------------------------------------
+# Table cells: tables are read from their cells, which the text overlay cannot reach
+# ---------------------------------------------------------------------------
+
+
+def _with_table(d: Path, extractor: str, cells: list[tuple[int, int, str]]) -> Path:
+    base = _build_elements_shard(d, [_elem_row(0, "Intro.", extractor=extractor),
+                                     _elem_row(1, None, kind="table", extractor=extractor)])
+    rows = []
+    for r, c, v in cells:
+        row = {f.name: None for f in TABLE_CELLS_SCHEMA}
+        row.update({"source_hash": DOC, "parent_elem_order": 1, "row": r, "col": c, "value": v,
+                    "rowspan": 1, "colspan": 1, "value_type": "text"})
+        rows.append(row)
+    pq.write_table(pa.Table.from_pylist(rows, schema=TABLE_CELLS_SCHEMA), str(d / "batch-0001.table_cells.parquet"))
+    return base
+
+
+def test_table_cells_from_a_pdf_text_layer_are_repaired_into_the_cell_overlay(tmp_path: Path):
+    from womblex.store.spellfix_output import read_spellfix_cells, spellfix_cells_path_for
+    base = _with_table(tmp_path, "native_text", [(0, 0, "Recommenda�on"), (0, 1, "Status"),
+                                                 (1, 0, "Implementa�on plan"), (1, 1, "Agreed")])
+    spellfix_shards(tmp_path, SpellfixConfig(enabled=True))
+    cells = read_spellfix_cells(spellfix_cells_path_for(base)).to_pylist()
+    assert [(c["row"], c["col"], c["value"], c["original"]) for c in cells] == [
+        (0, 0, "Recommendation", "Recommenda�on"), (1, 0, "Implementation plan", "Implementa�on plan")]
+    raw = pq.read_table(str(tmp_path / "batch-0001.table_cells.parquet")).column("value").to_pylist()
+    assert raw[0] == "Recommenda�on"  # the extracted cells are never modified
+
+
+def test_table_cells_outside_a_pdf_text_layer_keep_their_placeholders(tmp_path: Path):
+    from womblex.store.spellfix_output import read_spellfix_cells, spellfix_cells_path_for
+    base = _with_table(tmp_path, "html", [(0, 0, "Recommenda�on")])
+    spellfix_shards(tmp_path, SpellfixConfig(enabled=True))
+    assert read_spellfix_cells(spellfix_cells_path_for(base)).num_rows == 0
+
+
+def test_enrichment_and_chunk_inputs_read_the_repaired_cells_only_under_spellfix(tmp_path: Path):
+    from womblex.analyse.enrich_stage import _load_tables
+    from womblex.process.chunk_stage import _build_inputs_for_batch
+    base = _with_table(tmp_path, "native_text", [(0, 0, "Recommenda�on"), (1, 0, "Agreed")])
+    spellfix_shards(tmp_path, SpellfixConfig(enabled=True))
+    assert "Recommendation" in _load_tables(base, "spellfix")[DOC][0].markdown
+    assert "Recommenda�on" in _load_tables(base, "elements")[DOC][0].markdown
+    inputs, _ = _build_inputs_for_batch(base, True, "spellfix")
+    assert any("Recommendation" in str(t) for t in inputs[0].tables)
+    inputs, _ = _build_inputs_for_batch(base, True, "elements")
+    assert not any("Recommendation" in str(t) for t in inputs[0].tables)
+
+
+def test_words_a_run_declares_let_a_placeholder_resolve_and_without_them_it_stays():
+    word = "recalibra\ufffdon"
+    fixed, _ = repair_text(word, ligatures=True)
+    assert fixed == word  # en_AU lacks "recalibration": no reading, left verbatim
+    fixed, corrections = repair_text(word, ligatures=True, dict_options={"words": ["recalibration"]})
+    assert fixed == "recalibration" and corrections[0].method == "ligature"

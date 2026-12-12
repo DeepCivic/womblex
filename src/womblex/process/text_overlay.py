@@ -112,6 +112,35 @@ def load_overlay(
     }
 
 
+def load_cell_overlay(base_path: Path, text_source: str) -> dict[tuple[str, int, int, int], str] | None:
+    """Repaired table cells for *text_source*: ``{(source_hash, parent_elem_order, row, col): value}``, or ``None``.
+
+    Only spellfix repairs cells (``*.spellfix_cells.parquet``). A batch whose text overlay predates the cell overlay
+    has none: its cells are verbatim, as they were when it was repaired."""
+    if text_source != "spellfix":
+        return None
+    path = base_path.parent / f"{base_path.stem}.spellfix_cells.parquet"
+    if not path.exists():
+        return None
+    t = pq.read_table(str(path), columns=["source_hash", "parent_elem_order", "row", "col", "value"]).to_pylist()
+    return {(r["source_hash"], r["parent_elem_order"], r["row"], r["col"]): r["value"] for r in t}
+
+
+def apply_cell_overlay(
+    source_hash: str, elements: list[Element], overrides: dict[tuple[str, int, int, int], str] | None,
+) -> None:
+    """Override table cells' ``value`` from *overrides* in place (no-op if ``None``)."""
+    if not overrides:
+        return
+    for e in elements:
+        if e.kind != "table" or not e.cells:
+            continue
+        for c in e.cells:
+            v = overrides.get((source_hash, e.order, c.row, c.col))
+            if v is not None:
+                c.value = v
+
+
 def apply_overlay(
     source_hash: str, elements: list[Element], overrides: dict[tuple[str, int], str] | None,
 ) -> None:
@@ -125,5 +154,6 @@ def apply_overlay(
 
 
 __all__ = [
-    "TEXT_SOURCES", "MissingOverlayError", "apply_overlay", "load_overlay", "require_overlays",
+    "TEXT_SOURCES", "MissingOverlayError", "apply_cell_overlay", "apply_overlay", "load_cell_overlay",
+    "load_overlay", "require_overlays",
 ]

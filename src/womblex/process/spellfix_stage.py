@@ -1,9 +1,11 @@
 """Per-stage OCR character-confusion repair over a shard directory.
 
-Consumes ``*.elements.parquet`` and writes two siblings per batch:
+Consumes ``*.elements.parquet`` and writes three siblings per batch:
 ``*.spellfix_text.parquet`` (the repaired element-text overlay, verbatim
-passthrough where nothing fired) and ``*.spellfix_corrections.parquet`` (the
-audit trail). The raw ``*.elements.parquet`` is never modified.
+passthrough where nothing fired), ``*.spellfix_corrections.parquet`` (the
+audit trail) and ``*.spellfix_cells.parquet`` (repaired table cells: tables are
+read from their cells, which the text overlay cannot reach). The raw
+``*.elements.parquet`` and ``*.table_cells.parquet`` are never modified.
 
 Repair lands at the **element** layer — the shared source the chunk and
 enrichment branches both fork from — so downstream stages compose on it by
@@ -24,12 +26,19 @@ from womblex.process.chunk_stage import _batch_bases, _load_elements
 from womblex.store.checkpoint import CheckpointManager
 from womblex.store.output import read_manifest
 from womblex.store.spellfix_output import (
+    spellfix_cells_path_for,
     spellfix_text_path_for,
+    write_spellfix_cells,
     write_spellfix_corrections,
     write_spellfix_text,
 )
 
 logger = logging.getLogger(__name__)
+
+# Extractors whose text comes from a PDF's own text layer, where U+FFFD marks a ligature glyph the font left
+# unmapped. Everywhere else (HTML, DOCX, plain text, OCR) a U+FFFD is an encoding error or noise, and reading it
+# as a ligature can produce a real but wrong word (``na\ufffdve`` -> ``native``).
+_LIGATURE_EXTRACTORS: frozenset[str] = frozenset({"native_text"})
 
 
 @dataclass
@@ -69,10 +78,11 @@ def spellfix_shards(
             logger.info("spellfix_shards: skipping %s (all docs checkpointed)", base.stem)
             continue
 
-        text_rows, audit_rows, n_changed = _repair_batch(base, config)
+        text_rows, audit_rows, n_changed, cell_rows = _repair_batch(base, config)
 
         write_spellfix_text(text_rows, base)
         write_spellfix_corrections(audit_rows, base)
+        write_spellfix_cells(cell_rows, base)
         batches_written += 1
         elements_repaired += n_changed
         corrections_applied += len(audit_rows)
@@ -88,8 +98,8 @@ def spellfix_shards(
                 )
 
         logger.info(
-            "spellfix_shards: %s repaired %d elements (%d corrections)",
-            base.stem, n_changed, len(audit_rows),
+            "spellfix_shards: %s repaired %d elements (%d corrections), %d table cells",
+            base.stem, n_changed, len(audit_rows), len(cell_rows),
         )
 
     return SpellfixStageResult(
@@ -99,8 +109,13 @@ def spellfix_shards(
     )
 
 
-def _repair_batch(base_path: Path, config: SpellfixConfig) -> tuple[list[dict], list[dict], int]:
-    """Read a batch's elements; return ``(text_rows, audit_rows, n_changed)``.
+def _repair_batch(
+    base_path: Path, config: SpellfixConfig,
+) -> tuple[list[dict], list[dict], int, list[dict]]:
+    """Read a batch's elements; return ``(text_rows, audit_rows, n_changed, cell_rows)``.
+
+    A table's cells are repaired like element text, with the ligature reading when the table came from a PDF's
+    text layer; ``cell_rows`` lists only the cells a rewrite changed.
 
     Chains on top of the normalise layer: if ``*.normalised_text.parquet`` exists
     it is overlaid onto the elements before repair, so the resulting
@@ -113,10 +128,27 @@ def _repair_batch(base_path: Path, config: SpellfixConfig) -> tuple[list[dict], 
     normalised = load_overlay(base_path, "normalised", warn_if_missing=False)
     text_rows: list[dict] = []
     audit_rows: list[dict] = []
+    cell_rows: list[dict] = []
     n_changed = 0
     for source_hash, elements in elements_by_hash.items():
         apply_overlay(source_hash, elements, normalised)
         for e in elements:
+            if e.kind == "table" and e.cells:
+                for c in e.cells:
+                    if not c.value:
+                        continue
+                    fixed, corrections = repair_text(
+                        c.value,
+                        general_edits=config.general_edits,
+                        dict_name=config.dict_name,
+                        dict_options=config.dict_options or None,
+                        ligatures=e.extractor in _LIGATURE_EXTRACTORS,
+                    )
+                    if corrections:
+                        cell_rows.append({"source_hash": source_hash, "parent_elem_order": e.order, "row": c.row,
+                                          "col": c.col, "value": fixed, "original": c.value,
+                                          "n_changes": len(corrections)})
+                continue
             if e.kind not in TEXT_KINDS or not e.text:
                 continue
             fixed, corrections = repair_text(
@@ -124,6 +156,7 @@ def _repair_batch(base_path: Path, config: SpellfixConfig) -> tuple[list[dict], 
                 general_edits=config.general_edits,
                 dict_name=config.dict_name,
                 dict_options=config.dict_options or None,
+                ligatures=e.extractor in _LIGATURE_EXTRACTORS,
             )
             text_rows.append({
                 "source_hash": source_hash,
@@ -135,17 +168,17 @@ def _repair_batch(base_path: Path, config: SpellfixConfig) -> tuple[list[dict], 
             })
             if corrections:
                 n_changed += 1
-            for c in corrections:
+            for fix in corrections:
                 audit_rows.append({
                     "source_hash": source_hash,
                     "elem_order": e.order,
                     "kind": e.kind,
-                    "offset": c.offset,
-                    "original": c.original,
-                    "corrected": c.corrected,
-                    "method": c.method,
+                    "offset": fix.offset,
+                    "original": fix.original,
+                    "corrected": fix.corrected,
+                    "method": fix.method,
                 })
-    return text_rows, audit_rows, n_changed
+    return text_rows, audit_rows, n_changed, cell_rows
 
 
 def _doc_ids(base_path: Path) -> list[str]:
@@ -156,8 +189,8 @@ def _doc_ids(base_path: Path) -> list[str]:
 
 
 def _all_docs_checkpointed(base_path: Path, mgr: CheckpointManager) -> bool:
-    if not spellfix_text_path_for(base_path).exists():
-        return False
+    if not spellfix_text_path_for(base_path).exists() or not spellfix_cells_path_for(base_path).exists():
+        return False  # no cell overlay: repaired before cells were covered, so repair again
     doc_ids = _doc_ids(base_path)
     return bool(doc_ids) and all(d in mgr.state.processed_ids for d in doc_ids)
 

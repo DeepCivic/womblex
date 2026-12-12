@@ -277,7 +277,7 @@ Later stages follow the same `<stage>_shards()` over a shard dir + `womblex <sta
 
 - **layout** (`process/layout_stage.py`) — reruns the layout step against the source documents and replaces the batch's `*.layout_regions.parquet`; skips a batch whose sidecar fingerprint already matches the config. Elements, tables and redaction stay as extracted. See [layout.md](layout.md)
 - **normalise** (`process/normalise_stage.py`) — text-cleaning transforms, writes `*.normalised_text.parquet`
-- **spellfix** (`process/spellfix_stage.py`) — Hunspell-gated OCR character-confusion repair, writes `*.spellfix_text.parquet` + `*.spellfix_corrections.parquet` (audit)
+- **spellfix** (`process/spellfix_stage.py`) — Hunspell-gated OCR character-confusion repair, writes `*.spellfix_text.parquet` + `*.spellfix_corrections.parquet` (audit) + `*.spellfix_cells.parquet` (repaired table cells)
 - **quality** (`process/quality_stage.py`) — chunk-quality annotation heuristics, writes `*.chunk_quality.parquet`
 - **money** (`process/money_stage.py`) — money-span recognition across narrative/table/sheet loci, writes `*.money_spans.parquet` + `*.money_columns.parquet`
 - **stats** (`process/stats_stage.py`) — reference periods, corpus-declared measures, the figures stated beside them and their calculation / source / gap / forecast cues, across narrative and table cells, each row carrying its heading path; writes `*.stat_spans.parquet`. See [stats-extraction.md](stats-extraction.md)

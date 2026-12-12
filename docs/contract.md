@@ -39,6 +39,7 @@ the single source). An unknown role reads as `raw`.
 | `table_cells`, `form_fields` | `(source_hash, parent_elem_order)` to `elements`; `table_cells.bbox` (1.3) locates a cell on the page, null where the producer has no cell geometry | raw |
 | `_manifest` / run-root `manifest` | `source_hash` | none |
 | `normalised_text`, `spellfix_text`, `spellfix_corrections` | `(source_hash, elem_order)` | raw |
+| `spellfix_cells` | `(source_hash, parent_elem_order, row, col)` | raw |
 | `chunks` | `(source_hash, chunk_index)`; table chunks anchor on `elem_order` | raw |
 | `embeddings`, `chunk_quality` | `(source_hash, chunk_index)` | none |
 | `enrichment_entities` | `(source_hash, entity_id)`; carries `chunk_index` to `chunks` (narrative mentions only; table mentions are `-1`) as enrich left it, `-1` where chunks did not yet exist: `graph-refresh` no longer rewrites it, so read the link through `graph_links` (`analyse/query.py` does). `text_layer` names the text `mention_start` / `mention_end` index: the narrative under its element-text layer, or `table_markdown` with the table named by `elem_order` or `sheet` (1.4; null on older files, read as narrative). `mention_text` is the text of that mention, which can differ from the entity's `name` (1.5; null on older files) | raw |

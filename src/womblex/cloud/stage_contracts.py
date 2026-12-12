@@ -56,7 +56,7 @@ from womblex.store.normalise_output import NORMALISED_TEXT_SUFFIX
 from womblex.store.output import _SHARD_ROLES, _SHARD_SUFFIX, CHUNKS_SUFFIX
 from womblex.store.pii_output import CLEAN_TEXT_SUFFIX, PII_SPANS_SUFFIX
 from womblex.store.quality_output import CHUNK_QUALITY_SUFFIX
-from womblex.store.spellfix_output import SPELLFIX_CORRECTIONS_SUFFIX, SPELLFIX_TEXT_SUFFIX
+from womblex.store.spellfix_output import SPELLFIX_CELLS_SUFFIX, SPELLFIX_CORRECTIONS_SUFFIX, SPELLFIX_TEXT_SUFFIX
 from womblex.store.stats_output import STAT_SPANS_SUFFIX
 from womblex.utils.deployment_registry import deployments_for
 from womblex.utils.model_registry import SLOT_EMBEDDING, SLOT_ENRICHMENT, resolve
@@ -504,7 +504,7 @@ STAGE_CONTRACTS: dict[str, StageContract] = {
         mutation=MutationMode.SIDECAR,
         required_inputs=_ELEMENT_INPUTS,
         conditional_inputs=_spellfix_conditional,
-        outputs=lambda _c: (SPELLFIX_TEXT_SUFFIX, SPELLFIX_CORRECTIONS_SUFFIX),
+        outputs=lambda _c: (SPELLFIX_TEXT_SUFFIX, SPELLFIX_CORRECTIONS_SUFFIX, SPELLFIX_CELLS_SUFFIX),
         run=_run_spellfix,
         checkpoint_dirname=".spellfix-checkpoint",
     ),
