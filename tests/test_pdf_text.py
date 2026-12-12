@@ -230,3 +230,27 @@ class TestTextBlocks:
         builder = PdfBuilder(tmp_path / "h.pdf").page()
         builder.text(72, 100, "the Auditor-").text(72, 113, "General reported")
         assert self._texts(builder) == ["the Auditor-General reported"]
+
+
+class TestDingbatText:
+    """A dingbat font's glyphs are pictures: the text layer's code is not the character shown."""
+
+    def test_a_webdings_tick_read_as_a_letter_is_a_check_mark(self) -> None:
+        from womblex.ingest.pdf._text import dingbat_text
+        assert dingbat_text("Webdings", "D") == "✔"
+
+    def test_word_symbol_encoding_maps_through_the_fonts_code(self) -> None:
+        from womblex.ingest.pdf._text import dingbat_text
+        assert dingbat_text("Wingdings-Regular", "") == "▪"
+
+    def test_an_unlisted_dingbat_code_is_a_replacement_character_not_a_letter(self) -> None:
+        from womblex.ingest.pdf._text import dingbat_text
+        assert dingbat_text("Webdings", "E") == "�"
+        assert dingbat_text("Wingdings 2", "") == "�"
+
+    def test_letters_in_other_fonts_and_real_characters_pass_through(self) -> None:
+        from womblex.ingest.pdf._text import dingbat_text
+        assert dingbat_text("ArialMT", "D") == "D"
+        assert dingbat_text("Wingdings-Regular", "▪") == "▪"  # already a character
+        assert dingbat_text("SymbolMT", "•") == "•"           # Symbol's letters are Greek, not pictures
+        assert dingbat_text("Webdingsish", "D") == "D"                   # a font name only starting the same
