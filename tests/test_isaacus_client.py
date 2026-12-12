@@ -3,7 +3,8 @@
 Endpoint-spec parsing, model-reachability and the availability gate are pure
 functions of the environment, so they run everywhere with no SDK, no AWS
 credentials and no network. Building an actual SageMaker-backed client needs
-``isaacus`` + ``isaacus-sagemaker`` installed and is skipped without them.
+``isaacus`` installed and is skipped without it; ``test_sagemaker_http.py``
+covers the transport it sends through.
 """
 
 from __future__ import annotations
@@ -125,7 +126,6 @@ def test_hosted_api_client_strips_a_pasted_key(monkeypatch):
 
 def test_sagemaker_client_rejects_undeployed_model(monkeypatch):
     pytest.importorskip("isaacus")
-    pytest.importorskip("isaacus_sagemaker")
     from womblex.providers.isaacus.client import make_isaacus_client
 
     monkeypatch.setenv(ENDPOINTS_ENV, "embed-001=kanon-2-embedder")
@@ -137,7 +137,6 @@ def test_sagemaker_client_rejects_undeployed_model(monkeypatch):
 def test_sagemaker_client_builds_without_api_key(monkeypatch):
     """The integration signs with AWS credentials; no Isaacus key is involved."""
     pytest.importorskip("isaacus")
-    pytest.importorskip("isaacus_sagemaker")
     from womblex.providers.isaacus.client import make_isaacus_client
 
     monkeypatch.delenv("ISAACUS_API_KEY", raising=False)
@@ -153,7 +152,6 @@ def test_sagemaker_client_builds_without_api_key(monkeypatch):
 def test_sagemaker_client_requires_a_resolvable_region(monkeypatch):
     """A missing region otherwise surfaces as a bare AssertionError per request."""
     pytest.importorskip("isaacus")
-    pytest.importorskip("isaacus_sagemaker")
     from womblex.providers.isaacus.client import make_isaacus_client
 
     monkeypatch.setenv(ENDPOINTS_ENV, "universal-001")
