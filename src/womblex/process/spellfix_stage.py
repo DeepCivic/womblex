@@ -168,15 +168,15 @@ def _repair_batch(
             })
             if corrections:
                 n_changed += 1
-            for c in corrections:
+            for fix in corrections:
                 audit_rows.append({
                     "source_hash": source_hash,
                     "elem_order": e.order,
                     "kind": e.kind,
-                    "offset": c.offset,
-                    "original": c.original,
-                    "corrected": c.corrected,
-                    "method": c.method,
+                    "offset": fix.offset,
+                    "original": fix.original,
+                    "corrected": fix.corrected,
+                    "method": fix.method,
                 })
     return text_rows, audit_rows, n_changed, cell_rows
 

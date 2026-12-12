@@ -55,7 +55,11 @@ from womblex.ingest.elements import Element
 from womblex.process.chunk_stage import _batch_bases, _load_elements
 from womblex.process.chunker import TableText, TextChunk, reassemble_narrative, table_texts
 from womblex.process.text_overlay import (
-    apply_cell_overlay, apply_overlay, load_cell_overlay, load_overlay, require_overlays,
+    apply_cell_overlay,
+    apply_overlay,
+    load_cell_overlay,
+    load_overlay,
+    require_overlays,
 )
 from womblex.store.checkpoint import CheckpointManager
 from womblex.store.enrichment_doc import (

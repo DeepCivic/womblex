@@ -45,7 +45,11 @@ from womblex.process.chunker import (
     resolve_tokenizer,
 )
 from womblex.process.text_overlay import (
-    apply_cell_overlay, apply_overlay, load_cell_overlay, load_overlay, require_overlays,
+    apply_cell_overlay,
+    apply_overlay,
+    load_cell_overlay,
+    load_overlay,
+    require_overlays,
 )
 from womblex.providers.isaacus.client import make_ai_chunking_client
 from womblex.store.checkpoint import CheckpointManager
