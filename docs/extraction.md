@@ -101,7 +101,7 @@ batch-0001._manifest.parquet    # one row per source file
 | `kind` | string | one of the kinds in the table above |
 | `extractor` | string | producing extractor (`native_text`, `ocr_paddle`, `docx`, `xlsx`, `spreadsheet_print`, `figure_image`, …) |
 | `confidence` | float32 | 0–1, extractor-reported |
-| `page`, `bbox` | int32 / struct | document layout; null for anything not laid out by the PDF / image path (DOCX, text, spreadsheets) |
+| `page`, `bbox` | int32 / struct | document layout, on the page as displayed (a PDF page's `/Rotate` applied); null for anything not laid out by the PDF / image path (DOCX, text, spreadsheets) |
 | `text`, `alt_text` | string | content for text-bearing kinds and images |
 | `header_rows` | list&lt;int32&gt; | for `kind='table'`, the row indices that act as headers |
 | `sheet`, `row`, `col` | string / int32 | spreadsheet location |

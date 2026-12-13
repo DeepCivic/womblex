@@ -44,5 +44,8 @@ uv run python fixtures/synthetic/generate.py
 
 Generation is deterministic (seeded content, reportlab's invariant mode, fixed
 zip timestamps and document dates), so an unchanged generator reproduces the
-committed bytes. A change to the generator changes source hashes and content
+committed bytes, except the `scans/` PNGs: under the locked Pillow (13) they
+encode to the same pixels in different bytes, so restore them
+(`git checkout -- fixtures/synthetic/scans`) unless a scan is meant to change.
+A change to the generator changes source hashes and content
 digests; re-pin the tests that pin them in the same merge.
