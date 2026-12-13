@@ -165,7 +165,10 @@ def _find_native_tables(
     import io as _io
     import sys
 
+    from womblex.ingest.table_marks import cell_marks
+
     found: list[tuple[TableData, Rect, list[list]]] = []
+    matrix = page.rotation_matrix if page.rotation else None
     pw, ph = page.rect.width, page.rect.height
 
     old_stdout = sys.stdout
@@ -199,6 +202,7 @@ def _find_native_tables(
                 TableData(
                     headers=headers, rows=rows, position=pos, confidence=0.8,
                     cell_boxes=_cell_boxes(tbl, pw, ph),
+                    meta=cell_marks(page.text_dict(), tbl.cell_boxes, matrix),
                 ),
                 rect,
                 extracted,
@@ -219,6 +223,7 @@ def _find_native_tables(
                 TableData(
                     headers=headers, rows=rows, position=pos, confidence=0.6,
                     cell_boxes=_cell_boxes(tbl, pw, ph),
+                    meta=cell_marks(page.text_dict(), tbl.cell_boxes, matrix),
                 ),
                 rect,
                 extracted,

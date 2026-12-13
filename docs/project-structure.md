@@ -55,6 +55,7 @@ womblex/
 │   │   ├── orchestrator.py      # Plan-driven PDF extractor — walks per-page profiles, dispatches operations
 │   │   ├── elements.py          # Element model + kinds + Cell / FieldEntry / BBox (canonical)
 │   │   ├── inline_marks.py      # Superscript / subscript ranges on Element.meta; the text is left verbatim
+│   │   ├── table_marks.py       # Native PDF table cells holding raised / lowered text, named on the table's meta
 │   │   ├── views.py             # ExtractionResult + legacy view types (TableData / FormField / TextBlock / ImageData) as read-only projections over elements
 │   │   ├── extract.py           # extract_text() entry point + page-level primitives (re-exports views)
 │   │   ├── forms.py             # Form-pair extraction (AcroForm + spatial + line-based for OCR)
