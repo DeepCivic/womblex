@@ -425,9 +425,13 @@ def _build_text_blocks(
 #: least _MARK_RISE body sizes above the body's (or _MARK_DROP below), is a
 #: superscript (subscript). Word sets both at about two thirds of the size,
 #: raised a third and lowered about a seventh; a smaller span on the body's
-#: baseline (small capitals, a size change) is neither.
+#: baseline (small capitals, a size change) is neither. A span raised
+#: _MARK_RISE_OWN of its own size is a superscript too: a footnote marker set at
+#: the body text's note size beside a large heading (8.6pt raised 3.6pt beside
+#: 24pt) rises 0.42 of itself and only 0.15 of the heading.
 _MARK_SIZE = 0.85
 _MARK_RISE = 0.2
+_MARK_RISE_OWN = 0.33
 _MARK_DROP = 0.08
 
 
@@ -455,7 +459,7 @@ def _span_marks(spans: Sequence[Span]) -> list[str | None]:
         if span.direction != base.direction:
             continue
         offset = (span.origin[0] - base.origin[0]) * across[0] + (span.origin[1] - base.origin[1]) * across[1]
-        if offset <= -_MARK_RISE * body:
+        if offset <= -_MARK_RISE * body or offset <= -_MARK_RISE_OWN * span.size:
             out[i] = SUPERSCRIPT
         elif offset >= _MARK_DROP * body:
             out[i] = SUBSCRIPT
