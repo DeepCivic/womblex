@@ -20,5 +20,6 @@ SPACING_PDF = DOCUMENTS_DIR / "emu-spacing-variants.pdf"
 FOI_INDEX_PDF = DOCUMENTS_DIR / "bilby-foi-documents-index.pdf"
 SCHEDULE_PDF = DOCUMENTS_DIR / "bilby-schedule-of-documents.pdf"
 SCANNED_PDF = DOCUMENTS_DIR / "numbat-scanned-survey-page.pdf"
+ROTATED_PDF = DOCUMENTS_DIR / "rotated-pages.pdf"  # each page with a rotated-pages-p<n>.gt.txt
 REGISTER_CSV = SPREADSHEETS_DIR / "platypus-sightings-register.csv"
 STATISTICS_XLSX = SPREADSHEETS_DIR / "echidna-population-statistics.xlsx"

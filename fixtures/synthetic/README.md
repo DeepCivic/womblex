@@ -17,6 +17,7 @@ released under the repository's licence (Apache-2.0).
 | `documents/emu-spacing-variants.pdf` | Six-page native PDF, each page at a different leading and paragraph gap, with a bold run-in label and a larger closing line | Native reports set at other leadings |
 | `documents/bilby-foi-documents-index.pdf` | A spreadsheet printed to PDF: four rotated pages (portrait MediaBox, `/Rotate 90`), a metadata block, two-line headers, 144 rows | An FOI manifest |
 | `documents/bilby-schedule-of-documents.pdf` | A one-page schedule printed from a spreadsheet, 44 rows | An FOI schedule of documents |
+| `documents/rotated-pages.pdf` | Four native pages drawn upright as displayed: `/Rotate 90` with a ruled table and page footer, `/Rotate 270` with an image of printed text and no text layer over it, `/Rotate 180` with an AcroForm field and `label value` lines, `/Rotate 90` with a CropBox inside the MediaBox; `rotated-pages-p<n>.gt.txt` holds each page's text in reading order | Turned scans and landscape prints on portrait sheets |
 | `documents/numbat-scanned-survey-page.pdf` | Image-only PDF of `scans/page-dense.png`: OCR and the layout step run on it | A scanned report page |
 | `spreadsheets/platypus-sightings-register.csv` | 300-row register export | A register CSV |
 | `spreadsheets/echidna-population-statistics.xlsx` | Three sheets, title rows above each table | A statistics workbook |

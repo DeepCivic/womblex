@@ -331,6 +331,124 @@ def schedule_pdf(path: Path, *, n: int = 44) -> None:
     c.save()
 
 
+def _to_displayed(c: Canvas, rotation: int, box: tuple[float, float, float, float]) -> None:
+    """Map the canvas onto the page as displayed, origin at the bottom left of *box*.
+
+    *box* is the visible area in file space (the CropBox, else the MediaBox).
+    Drawing after this is upright when a viewer applies ``/Rotate``, as a
+    scanner's turned page or a landscape print on a portrait sheet is.
+    """
+    x0, y0, x1, y1 = box
+    c.translate(*{0: (x0, y0), 90: (x1, y0), 180: (x1, y1), 270: (x0, y1)}[rotation])
+    c.rotate(rotation)
+
+
+def _file_rect(rotation: int, box: tuple[float, float, float, float],
+               x: float, y: float, w: float, h: float) -> tuple[float, float, float, float]:
+    """The file-space ``(x, y, w, h)`` of a displayed rect, as `_to_displayed` maps it."""
+    x0, y0, x1, y1 = box
+
+    def point(px: float, py: float) -> tuple[float, float]:
+        return {0: (x0 + px, y0 + py), 90: (x1 - py, y0 + px),
+                180: (x1 - px, y1 - py), 270: (x0 + py, y1 - px)}[rotation]
+
+    (ax, ay), (bx, by) = point(x, y), point(x + w, y + h)
+    return min(ax, bx), min(ay, by), abs(bx - ax), abs(by - ay)
+
+
+def _sign_image(lines: list[str]) -> Image.Image:
+    img = Image.new("L", (900, 300), 255)
+    draw = ImageDraw.Draw(img)
+    draw.rectangle((6, 6, 893, 293), outline=0, width=6)
+    for k, line in enumerate(lines):
+        draw.text((40, 50 + 110 * k), line, font=_font(64), fill=0)
+    return img
+
+
+def _ruled_table(c: Canvas, x: float, top: float, cols: list[float], rows: list[list[str]]) -> float:
+    row_h = 18
+    for i, row in enumerate(rows):
+        c.setFont("Helvetica-Bold" if i == 0 else "Helvetica", 10)
+        for j, cell in enumerate(row):
+            c.drawString(x + cols[j] + 4, top - row_h * i - 13, cell)
+    for i in range(len(rows) + 1):
+        c.line(x + cols[0], top - row_h * i, x + cols[-1], top - row_h * i)
+    for cx in cols:
+        c.line(x + cx, top, x + cx, top - row_h * len(rows))
+    return top - row_h * len(rows) - 24
+
+
+def rotated_pages_pdf(path: Path, rotations: tuple[int, ...] = (90, 270, 180, 90)) -> None:
+    """Four native pages carrying ``/Rotate``, each drawn upright as displayed.
+
+    Page 1 (90): heading, prose, a ruled table, a footer. Page 2 (270): an
+    embedded image of printed text with no text layer over it. Page 3 (180): an
+    AcroForm field and spatial ``label value`` lines. Page 4 (90): a CropBox
+    inside the MediaBox, with prose and a ruled table. Each page's text, in
+    reading order, is written beside it as ``rotated-pages-p<n>.gt.txt``.
+    *rotations* other than the default build an unrotated twin to compare against.
+    """
+    rng = random.Random(41)
+    cassowary = ANIMALS[7]
+    c = Canvas(str(path), invariant=1)
+    media = (0.0, 0.0, 595.0, 842.0)
+    crop = (40.0, 60.0, 555.0, 800.0)
+    for number, rotation in enumerate(rotations, start=1):
+        box = crop if number == 4 else media
+        quarter = rotation % 180 == 90
+        # reportlab swaps a quarter-turned page's size; pre-swap so the MediaBox stays portrait.
+        c.setPageSize((842, 595) if quarter else (595, 842))
+        c.setPageRotation(rotation)
+        if number == 4:
+            c.setCropBox(crop)
+        width, height = box[2] - box[0], box[3] - box[1]
+        dw, dh = (height, width) if quarter else (width, height)
+        c.saveState()
+        _to_displayed(c, rotation, box)
+        out: list[str] = []
+        heading = ["Cassowary corridor survey", "Road signage audit", "Sighting report form",
+                   "Revegetation plots"][number - 1]
+        c.setFont("Helvetica-Bold", 14)
+        c.drawString(56, dh - 50, heading)
+        out.append(heading)
+        para = _sentences(rng, cassowary, 3)
+        y = _wrap(c, 56, dh - 76, para, width=int((dw - 112) / 5.2))
+        out.append(" ".join(textwrap.wrap(para, int((dw - 112) / 5.2))))
+        if number in (1, 4):
+            rows = [["Site", "Sightings", "Juveniles", "Trend"]] + [
+                [f"Plot {k}", str(rng.randint(2, 60)), str(rng.randint(0, 9)), rng.choice(["stable", "rising"])]
+                for k in range(1, 6 if number == 1 else 3)
+            ]
+            y = _ruled_table(c, 56, y - 6, [0, 110, 210, 310, 410], rows)
+            out.extend("  ".join(row) for row in rows)
+        if number == 1:
+            tail = _sentences(rng, cassowary, 2)
+            _wrap(c, 56, y, tail, width=int((dw - 112) / 5.2))
+            out.append(" ".join(textwrap.wrap(tail, int((dw - 112) / 5.2))))
+        if number == 2:
+            sign = ["CASSOWARY CROSSING", "SLOW DOWN NEXT 3 KM"]
+            c.drawImage(ImageReader(_sign_image(sign)), 56, y - 130, 360, 120)
+            out.extend(sign)
+        if number == 3:
+            c.setFont("Helvetica", 11)
+            for k, (label, value) in enumerate([("Observer", "Jo Wattle"), ("Location", "Mission Beach")]):
+                c.drawString(56, y - 20 * k, label)
+                c.drawString(200, y - 20 * k, value)
+                out.append(f"{label} {value}")
+            out.append("birds_seen 2")
+        c.setFont("Helvetica", 9)
+        c.drawString(dw / 2 - 14, 30, f"Page {number}")
+        out.append(f"Page {number}")
+        c.restoreState()
+        if number == 3:
+            # Annotations ignore the canvas transform: the widget is placed in file space.
+            fx, fy, fw, fh = _file_rect(rotation, box, 56.0, y - 80, 200.0, 18.0)
+            c.acroForm.textfield(name="birds_seen", value="2", x=fx, y=fy, width=fw, height=fh, borderWidth=0)
+        c.showPage()
+        path.with_name(f"{path.stem}-p{number}.gt.txt").write_text("\n".join(out) + "\n", encoding="utf-8")
+    c.save()
+
+
 def _font(size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.load_default(size=size)
 
@@ -474,6 +592,7 @@ def main() -> None:
     spacing_pdf(DOCUMENTS / "emu-spacing-variants.pdf")
     foi_index_pdf(DOCUMENTS / "bilby-foi-documents-index.pdf")
     schedule_pdf(DOCUMENTS / "bilby-schedule-of-documents.pdf")
+    rotated_pages_pdf(DOCUMENTS / "rotated-pages.pdf")
     SCANS.mkdir(parents=True, exist_ok=True)
     form_image(SCANS / "form-bilby-sighting-report.png", "Bilby Sighting Report",
                [("Observer name", "Jo Wattle"), ("Date of sighting", "14/03/2025"),
