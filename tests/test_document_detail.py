@@ -12,7 +12,7 @@ from womblex.cloud.deployment import DeploymentSettings
 from womblex.store import run_reads
 from womblex.store.demo_corpus import demo_run_dir
 from womblex.store.document_detail import _chunk_relative_pii, document_detail
-from womblex.store.enrichment_output import ENRICHMENT_ENTITIES_SUFFIX, ENTITY_SCHEMA, LEGACY_HASH_COLUMN
+from womblex.store.enrichment_output import ENRICHMENT_ENTITIES_SUFFIX, ENTITY_SCHEMA
 from womblex.store.output import CHUNKS_SCHEMA, CHUNKS_SUFFIX
 
 pytest.importorskip("fsspec")
@@ -79,15 +79,15 @@ class TestOlderShards:
         chunks = (document_detail(settings, "run-a", "h") or {})["chunks"]
         assert [c["elem_order"] for c in chunks] == [None, 3]
 
-    def test_a_pre_rename_enrichment_sidecar_is_read_by_its_legacy_column(self, tmp_path: Path) -> None:
+    def test_a_pre_rename_enrichment_sidecar_is_skipped(self, tmp_path: Path) -> None:
+        """From 0.7.0 a sidecar naming ``document_id`` is unreadable: warned about and skipped."""
         settings, docs = self._local(tmp_path)
-        legacy = pa.schema([pa.field(LEGACY_HASH_COLUMN, f.type) if f.name == "source_hash" else f
+        legacy = pa.schema([pa.field("document_id", f.type) if f.name == "source_hash" else f
                             for f in ENTITY_SCHEMA])
-        pq.write_table(pa.Table.from_pylist([{LEGACY_HASH_COLUMN: "h", "entity_id": "PR-1", "name": "Jane"}],
+        pq.write_table(pa.Table.from_pylist([{"document_id": "h", "entity_id": "PR-1", "name": "Jane"}],
                                             schema=legacy), docs / f"batch-0001{ENRICHMENT_ENTITIES_SUFFIX}")
-        (entity,) = (document_detail(settings, "run-a", "h") or {})["entities"]
-        assert entity["source_hash"] == "h" and LEGACY_HASH_COLUMN not in entity
-        assert run_reads.stage_presence(settings, "run-a", "enrich") == ["h"]
+        assert (document_detail(settings, "run-a", "h") or {})["entities"] == []
+        assert run_reads.stage_presence(settings, "run-a", "enrich") == []
 
 
 def test_a_pii_span_gets_its_chunk_offset_only_when_located_to_the_span() -> None:

@@ -22,7 +22,7 @@ from womblex.store.output import CHUNKS_SCHEMA, CHUNKS_SUFFIX
 from womblex.store.pii_output import PII_SPANS_SCHEMA, PII_SPANS_SUFFIX
 from womblex.store.quality_output import CHUNK_QUALITY_SCHEMA, CHUNK_QUALITY_SUFFIX
 from womblex.store.retention import is_safe_run_id
-from womblex.store.run_reads import RUNS_PREFIX, hash_column, store_with_run
+from womblex.store.run_reads import RUNS_PREFIX, store_with_run
 
 if TYPE_CHECKING:
     from womblex.cloud.deployment import DeploymentSettings
@@ -85,10 +85,7 @@ def _read_filtered(paths: list[str], schema: pa.Schema, value: str, filesystem: 
     rows: list[dict] = []
     for p in paths:
         try:
-            column = hash_column(p, filesystem=filesystem)
-            table = pq.read_table(p, filesystem=filesystem, filters=[(column, "=", value)])
-            if column != "source_hash":
-                table = table.rename_columns(["source_hash" if n == column else n for n in table.schema.names])
+            table = pq.read_table(p, filesystem=filesystem, filters=[("source_hash", "=", value)])
             if schema is MONEY_SPANS_SCHEMA:
                 table = money_spans_from_legacy(table)
             rows.extend(_conform(table, schema).to_pylist())

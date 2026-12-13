@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, cast
 
 import pyarrow.parquet as pq
 
-from womblex.store.enrichment_output import LEGACY_HASH_COLUMN
 from womblex.store.output import _SHARD_SUFFIX
 from womblex.store.remote_manifest import open_store, remote_manifest_table
 from womblex.store.retention import STAGE_SUFFIXES, RunDescription, describe_run, is_safe_run_id, list_runs
@@ -30,12 +29,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 RUNS_PREFIX = "runs"
-
-
-def hash_column(path: str, *, filesystem: object | None = None) -> str:
-    """``source_hash``, or the pre-0.6.0 name when the file carries that instead (one footer read)."""
-    names = pq.read_schema(path, filesystem=filesystem).names
-    return "source_hash" if "source_hash" in names else LEGACY_HASH_COLUMN
 
 
 def store_with_run(settings: DeploymentSettings, run_id: str) -> RemoteStore | None:
@@ -127,8 +120,8 @@ def _scan_stage_presence(shard_dir: Path, suffix: str) -> list[str]:
         if p.name.endswith(ARCHIVE_SUFFIX):
             continue
         try:
-            column = hash_column(str(p))
-            hashes.update(h for h in pq.read_table(str(p), columns=[column]).column(column).to_pylist() if h)
+            table = pq.read_table(str(p), columns=["source_hash"])
+            hashes.update(h for h in table.column("source_hash").to_pylist() if h)
         except Exception as e:
             logger.warning("stage presence: skipping unreadable sidecar %s: %s", p.name, e)
     return sorted(hashes)
