@@ -24,7 +24,7 @@ from womblex.ingest.extract import extract_text
 from womblex.ingest.layout_step import LayoutSettings
 from womblex.store.content_digest import content_digest
 
-_PDF_PINNED_UNDER = "5.14.0"
+_PDF_PINNED_UNDER = "5.15.2"
 
 _PINNED = {
     "documents/koala-habitat-audit_transcript.txt":
