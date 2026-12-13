@@ -206,19 +206,10 @@ def extract_spreadsheet_print_zones(
 
 
 def _collect_pages(doc: Document) -> list[_PageData]:
-    """Walk the doc and gather text spans per page.
-
-    Rotation: ``page.text_dict()`` returns bboxes in unrotated mediabox
-    coordinates. Spreadsheet-print PDFs are commonly rotated 90° (landscape
-    spreadsheet rendered to a portrait mediabox + rotation flag) — we apply
-    ``page.rotation_matrix`` so downstream column/row inference works in
-    displayed coordinates.
-    """
+    """Walk the doc and gather text spans per page, on the page as displayed
+    (a landscape spreadsheet printed to a portrait sheet reads across)."""
     pages: list[_PageData] = []
     for page in doc:
-        rotation = page.rotation
-        rotation_matrix = page.rotation_matrix if rotation else None
-
         spans: list[Span] = []
         for block in page.text_dict():
             if block.kind != "text":
@@ -228,8 +219,7 @@ def _collect_pages(doc: Document) -> list[_PageData]:
                     text = span.text.strip()
                     if not text:
                         continue
-                    # `Rect.transform` re-normalises so x0<x1 and y0<y1.
-                    box = span.bbox if rotation_matrix is None else span.bbox.transform(rotation_matrix)
+                    box = span.bbox
                     spans.append(Span(
                         y_top=box.y0, y_bottom=box.y1,
                         x_left=box.x0, x_right=box.x1, text=text,

@@ -61,12 +61,12 @@ class TestCellMarks:
         assert table.meta == {}
 
     def test_a_rotated_page_names_the_same_cells(self, tmp_path) -> None:
-        # The finder works in the displayed frame and the text in unrotated space;
-        # the cells are named as the finder lays them out (here a quarter turn).
+        # Text and finder share the displayed frame: the cells are named as the
+        # finder lays them out (here a quarter turn).
         with open_document(_table(tmp_path / "r.pdf", _MARKED, rotation=90)) as doc:
             page = doc[0]
             (found,) = page.find_tables(strategy="lines")
-            meta = cell_marks(page.text_dict(), found.cell_boxes, page.rotation_matrix)
+            meta = cell_marks(page.text_dict(), found.cell_boxes)
         assert found.rows[0][1].startswith("Revenue")
         assert meta == {SUPERSCRIPT_CELLS: "0:0,0:1,1:1", SUBSCRIPT_CELLS: "1:0"}
 

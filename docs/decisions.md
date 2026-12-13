@@ -418,8 +418,8 @@ is left out of the paragraphs. A text-strategy hit keeps its prose: it over-fire
 on multi-column prose and can carry no text (the residual table fabrication in
 `docs/decisions-dead-ends.md`), so its prose leaving the paragraphs would lose it. On a spreadsheet-print document the same rule uses the manifest
 table's area on each page (`extract_spreadsheet_print_zones`: the header and
-body the table took, in the displayed frame, so a rotated page's blocks are
-rotated into it first); the metadata lines above the header stay narrative.
+body the table took, on the page as displayed, as the blocks are); the
+metadata lines above the header stay narrative.
 `PageResult.text` is untouched, as for OCR.
 
 ### The ground-truth preset name rides the run stamp, not a helper argument
@@ -662,6 +662,15 @@ be re-derivable, and the first pass's were not.
 - **Mapped only where checked.** `_DINGBAT_CHARS` holds (font, code) pairs whose glyph was read off a rendered page: Webdings 0x44 as U+2714 (a tick), Wingdings 0xA7 as U+25AA (a small square). A subset font can re-encode its glyphs, so a published chart is not trusted for codes not seen.
 - **Anything else is U+FFFD**, as for any glyph the text layer cannot name. A wrong letter changes the words around it ("D Advising"); a replacement character does not.
 - **Rejected: dropping the glyph.** A tick or bullet marks a list or checklist item; dropping it loses that, and the text would no longer account for what the page shows.
+
+### A rotated page is read as displayed
+
+2026-12. The PDF seam reported characters, images, drawings and widgets in the unrotated page, as MuPDF did, while `page.rect`, `render` and the table finder used the page as displayed. On a page carrying `/Rotate` (a turned scan, a landscape print on a portrait sheet) each caller mixing the two went wrong: element boxes fell off the page, a ruled table failed the block count that guards against over-firing and came out as prose, an image was OCR'd from the wrong part of the render, and a 180-degree page labelled its title a footer. `spreadsheet_print`, the table-prose exclusion and `table_marks` each turned the boxes themselves; the table finder's block-count guard, the block positions and the image crop for OCR did not. `rotated-pages.pdf` and `tests/test_page_frame.py` record what such a page should read as.
+
+- **One frame, the displayed one, chosen in the seam.** `_pdfium_doc.py` turns every box it reports by the page's `/Rotate`, so `rect`, `render`, text, images, drawings, widgets and tables agree, and `Page.rotation_matrix` is gone. A reader sees the displayed page, so that is the frame headers, footers, reading order and OCR crops are judged in. Text is read and grouped into lines and blocks unrotated, where pdfium orders vertical text and MuPDF's grouping rules were measured, and each finished line is turned after (`_text.turn_chars`: box, origin and direction). Turning first was tried: it regrouped a turned page's blocks by the horizontal rules, which MuPDF never applied there (the FOI index's first page went from 7, 5, 1 lines to 8, 5).
+- **Rejected: turning the boxes in each caller.** That was the state this replaces: every caller had to know, and three did not.
+- **Rejected: the unrotated frame throughout.** `render` and the layout model work on the displayed page, and a turned page's text runs vertically there, so headers, footers and OCR crops would all need turning back.
+- **Consequence.** A document with rotated pages gets new boxes, kinds and, where a table is now found or an image now read, new elements, so a new `content_digest`; upright pages are unchanged. On a rotated page the seam no longer matches MuPDF, which the between-backend benchmark compares against.
 
 ### Superscripts are recorded at extraction; a footnote marker is dropped downstream
 2026-12. Government reports mark footnotes with a raised number: HTML `<sup>`, a DOCX run set superscript, a smaller PDF span above the line's baseline. Extraction kept the characters and lost the marking, so the marker ran on to its word (`satisfactory2`, `March 20203`) and enrichment, search and the stats stage read the joined token. Seen in five Commonwealth procurement documents (RMG 422 and 423, the Supplier Code of Conduct, the IPP Guidelines and the Shadow Economy PCP).

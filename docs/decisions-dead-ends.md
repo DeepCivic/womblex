@@ -80,7 +80,8 @@ Approaches tried and abandoned, library-general limitations, and the deferred ba
   predicts no Table at the bbox).
 - **Block grouping on the pdfium backend follows MuPDF's measured rules.**
   Measured with probe PDFs at 7pt and 10pt, in the unrotated page frame the
-  characters are already in (`/Rotate` does not enter). Horizontal text, either
+  characters are read in (`/Rotate` does not enter; finished lines are turned
+  onto the displayed page after, `docs/decisions.md`). Horizontal text, either
   way up: a line on the previous line's row, overprints included, continues its
   block; otherwise it continues within 1.5 font sizes of the baseline (above or
   below) unless its origin lies more than 0.5pt right of the previous line's,
@@ -196,7 +197,9 @@ Approaches tried and abandoned, library-general limitations, and the deferred ba
   - **The PDF library version is not in the run stamp.** `content_digest`
     depends on it, but the womblex version and `uv.lock` pin the library.
   - **Out of scope, kept for parity:** the unrotated-text versus rotated
-    `page.rect` mismatch outside `spreadsheet_print`.
+    `page.rect` mismatch outside `spreadsheet_print`. Closed later: the seam
+    reports one frame (`docs/decisions.md`, "A rotated page is read as
+    displayed").
   - **Layout measurements at the swap (uncontrolled, no like-for-like run).**
     PP-DocLayout-M is 23 MB and runs at about 65 ms per CPU page. Scored with
     the benchmark's DocLayNet scorer: layout F1 0.297; the one real

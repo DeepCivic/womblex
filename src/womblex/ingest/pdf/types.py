@@ -132,7 +132,7 @@ class Span:
 
     ``origin`` is its first visible character's baseline origin and
     ``direction`` its writing direction (a unit vector, left to right
-    ``(1, 0)``), both in top-left page space: what a caller needs to tell a
+    ``(1, 0)``), both on the page as displayed: what a caller needs to tell a
     raised or lowered span from the line around it.
     """
 
@@ -236,11 +236,6 @@ class Page(Protocol):
     @property
     def rotation(self) -> int:
         """Degrees: 0, 90, 180 or 270."""
-        ...
-
-    @property
-    def rotation_matrix(self) -> Matrix:
-        """Maps unrotated coordinates onto the rotated page."""
         ...
 
     @property

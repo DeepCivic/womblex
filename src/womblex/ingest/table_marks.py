@@ -18,7 +18,7 @@ from collections.abc import Iterable, Sequence
 
 from womblex.ingest.extract import _span_marks
 from womblex.ingest.inline_marks import SUBSCRIPT, SUPERSCRIPT
-from womblex.ingest.pdf.types import Block, Matrix, Rect, Span
+from womblex.ingest.pdf.types import Block, Rect, Span
 
 SUPERSCRIPT_CELLS = "superscript_cells"
 SUBSCRIPT_CELLS = "subscript_cells"
@@ -26,8 +26,8 @@ SUBSCRIPT_CELLS = "subscript_cells"
 Grid = Sequence[Sequence[Rect | None]]
 
 
-def _cell_of(span: Span, grid: Grid, matrix: Matrix | None) -> tuple[int, int] | None:
-    box = span.bbox.transform(matrix) if matrix is not None else span.bbox
+def _cell_of(span: Span, grid: Grid) -> tuple[int, int] | None:
+    box = span.bbox
     cx, cy = (box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2
     for r, row in enumerate(grid):
         for c, cell in enumerate(row):
@@ -50,19 +50,18 @@ def decode_cells(value: str | None) -> list[tuple[int, int]]:
     return out
 
 
-def cell_marks(blocks: Iterable[Block], grid: Grid, matrix: Matrix | None = None) -> dict[str, str]:
+def cell_marks(blocks: Iterable[Block], grid: Grid) -> dict[str, str]:
     """``meta`` naming the cells of *grid* that hold a raised or lowered span.
 
-    *blocks* are the page's ``text_dict()``, in unrotated page space; *grid* is
-    the finder's cell boxes in the displayed frame, *matrix* the page's
-    ``rotation_matrix`` when it is rotated. A key with no cell is left out.
+    *blocks* are the page's ``text_dict()`` and *grid* the finder's cell boxes,
+    both on the page as displayed. A key with no cell is left out.
     """
     found: dict[str, set[tuple[int, int]]] = {SUPERSCRIPT: set(), SUBSCRIPT: set()}
     for block in blocks:
         for line in block.lines:
             by_cell: dict[tuple[int, int], list[Span]] = {}
             for span in line.spans:
-                cell = _cell_of(span, grid, matrix)
+                cell = _cell_of(span, grid)
                 if cell is not None:
                     by_cell.setdefault(cell, []).append(span)
             for cell, spans in by_cell.items():

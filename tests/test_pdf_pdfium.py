@@ -48,13 +48,11 @@ class TestDocument:
 
 
 class TestGeometry:
-    def test_rotated_page_rect_and_matrix(self, pdf_path) -> None:
+    def test_rotated_page_rect(self, pdf_path) -> None:
         with _open(pdf_path) as doc:
             upright, rotated = doc[0], doc[1]
-            assert _box(upright.rect) == (0, 0, 400, 600)
-            assert upright.rotation_matrix == (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
-            assert _box(rotated.rect) == (0, 0, 600, 400)
-            assert rotated.rotation_matrix == (0.0, 1.0, -1.0, 0.0, 600, 0.0)
+            assert _box(upright.rect) == (0, 0, 400, 600) and upright.rotation == 0
+            assert _box(rotated.rect) == (0, 0, 600, 400) and rotated.rotation == 90
 
     def test_drawings_are_top_left_without_stroke_width(self, pdf_path) -> None:
         with _open(pdf_path) as doc:
@@ -62,7 +60,7 @@ class TestGeometry:
             rotated = [_box(d.rect) for d in doc[1].drawings()]
         assert drawings[("fill_stroke", (100, 200, 200, 240))] == (0.0, 0.0, 0.0)
         assert drawings[("stroke", (50, 400, 350, 400))] is None
-        assert rotated == [(100, 200, 200, 240)], "objects stay in unrotated space"
+        assert rotated == [(360, 100, 400, 200)], "objects are on the page as displayed"
 
     def test_one_page_image_per_draw(self, pdf_path) -> None:
         with _open(pdf_path) as doc:

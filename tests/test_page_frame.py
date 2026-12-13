@@ -3,11 +3,10 @@
 The first test runs over every synthetic fixture, whatever its format. The rest
 read `rotated-pages.pdf`, four pages carrying ``/Rotate`` (90, 270, 180, and 90
 with a CropBox inside the MediaBox), against the transcript written beside each
-page. Today the PDF seam reports text, images and widgets in the unrotated file
-frame while tables, renders and the page box are displayed, so a rotated page
-loses its ruled tables, OCRs the wrong part of the page and turns its header and
-footer over; the tests that state the displayed reading are expected to fail
-until the seam reports one frame.
+page. The PDF seam reports every box on the page as displayed; when text,
+images and widgets stayed in the unrotated file frame while tables, renders and
+the page box were displayed, a rotated page lost its ruled tables, OCR'd the
+wrong part of the page and turned its header and footer over.
 """
 
 from __future__ import annotations
@@ -35,8 +34,6 @@ from womblex.ingest.detect import detect_file_type
 from womblex.ingest.elements import BBox, Element
 from womblex.ingest.extract import extract_text
 
-# One frame: the page as displayed. Until the seam reports it, these fail.
-_FRAME = pytest.mark.xfail(strict=True, reason="the PDF seam reports text in the unrotated file frame")
 _TOLERANCE = 0.005
 
 
@@ -57,8 +54,7 @@ def _boxes(element: Element) -> list[BBox]:
 _ON_PAGE_CASES = [
     BUDGET_DOCX, AUDIT_TRANSCRIPT, REGISTER_CSV, STATISTICS_XLSX,
     NOTICE_PDF, AUDIT_PDF, SPACING_PDF, SCHEDULE_PDF,
-    pytest.param(FOI_INDEX_PDF, marks=_FRAME),
-    pytest.param(ROTATED_PDF, marks=_FRAME),
+    FOI_INDEX_PDF, ROTATED_PDF,
     pytest.param(SCANNED_PDF, marks=pytest.mark.slow),
     *(pytest.param(png, marks=pytest.mark.slow) for png in sorted(SCANS_DIR.glob("*.png"))),
 ]
@@ -111,7 +107,7 @@ def test_native_page_reads_its_transcript_once(rotated: list[Element], number: i
     assert _words(_page(rotated, number)) == Counter(" ".join(_transcript(number)).split())
 
 
-@pytest.mark.parametrize("number", [pytest.param(1, marks=_FRAME), pytest.param(4, marks=_FRAME)])
+@pytest.mark.parametrize("number", [1, 4])
 def test_ruled_table_is_one_table_element(rotated: list[Element], number: int) -> None:
     (table,) = [e for e in _page(rotated, number) if e.kind == "table"]
     rows = [line.split("  ") for line in _transcript(number) if "  " in line]
@@ -119,7 +115,7 @@ def test_ruled_table_is_one_table_element(rotated: list[Element], number: int) -
     assert grid == rows
 
 
-@pytest.mark.parametrize("number", [pytest.param(n, marks=_FRAME) for n in (1, 2, 3, 4)])
+@pytest.mark.parametrize("number", [1, 2, 3, 4])
 def test_header_and_footer_sit_where_displayed(rotated: list[Element], number: int) -> None:
     """The page's title, at the top as displayed, is its header (as on an upright
     page), and its page number at the bottom is its footer."""
@@ -130,7 +126,6 @@ def test_header_and_footer_sit_where_displayed(rotated: list[Element], number: i
 
 
 @pytest.mark.slow
-@_FRAME
 def test_embedded_image_text_is_read_from_the_image(rotated: list[Element]) -> None:
     """Page 2's sign is an image with no text layer: its words come from OCR of
     the image, and nothing OCR'd elsewhere on the page is added."""
