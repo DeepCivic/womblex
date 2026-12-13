@@ -184,7 +184,8 @@ _NUMBER_BEFORE = re.compile(r"[\d.,]+$")
 # them: the producer chose the character (PP-OCRv5 emits `²` for a raised 2 it
 # reads as one, a DOCX may be typed with `¹`), so they are raised runs already.
 _SUPERSCRIPT_DIGITS = "⁰¹²³⁴⁵⁶⁷⁸⁹"
-_SUPERSCRIPT_RUN = re.compile(f"[{_SUPERSCRIPT_DIGITS}]+")
+# A comma between them is part of the run, as in a recorded list (`²,³` is `2,3`).
+_SUPERSCRIPT_RUN = re.compile(f"[{_SUPERSCRIPT_DIGITS}]+(?:,[{_SUPERSCRIPT_DIGITS}]+)*")
 _ASCII_DIGITS = str.maketrans(_SUPERSCRIPT_DIGITS, "0123456789")
 
 

@@ -87,6 +87,7 @@ _ON = NormaliseTransforms(footnote_markers=True)
     ("Revenue rose in March 20208⁸ overall.", "Revenue rose in March 20208 overall."),  # half-read: stays wrong
     ("as the Code requires¹²³ of", "as the Code requires of"),
     ("Clause 4.2¹⁴ applies", "Clause 4.2 applies"),
+    ("the Act²,³ requires", "the Act requires"),  # a list, as a recorded `2,3` is
     # What is not a marker stays.
     ("An area of 40 m² was cleared.", "An area of 40 m² was cleared."),
     ("fire exceeds 29kW/m². There", "fire exceeds 29kW/m². There"),
