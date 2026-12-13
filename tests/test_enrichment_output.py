@@ -29,7 +29,6 @@ from womblex.store.enrichment_output import (
     ENRICHMENT_META_SCHEMA,
     ENTITY_SCHEMA,
     GRAPH_EDGE_SCHEMA,
-    LEGACY_HASH_COLUMN,
     enrichment_entities_path_for,
     graph_edges_path_for,
     read_enrichment_entities,
@@ -286,6 +285,10 @@ class TestWriteEnrichmentMetadata:
         assert table.num_rows == 0
 
 
+#: The name the three enrichment sidecars gave their identity column before 0.6.0.
+PRE_0_6_HASH_COLUMN = "document_id"
+
+
 class TestJoinKeyName:
     """One document-identity column name across every sidecar in the library.
 
@@ -327,53 +330,25 @@ class TestJoinKeyName:
     def test_no_sidecar_reintroduces_the_legacy_name(self) -> None:
         offenders = [
             name for name, schema in self._store_schemas().items()
-            if LEGACY_HASH_COLUMN in schema.names
+            if PRE_0_6_HASH_COLUMN in schema.names
         ]
         assert not offenders, (
-            f"{LEGACY_HASH_COLUMN} is the pre-0.6.0 name for source_hash; "
+            f"{PRE_0_6_HASH_COLUMN} is the pre-0.6.0 name for source_hash; "
             f"found on {offenders}"
         )
 
 
-class TestLegacyColumnShim:
-    """A shard written before 0.6.0 reads back as one written after it.
+class TestPreRenameShard:
+    """A shard written before 0.6.0 is a missing-column error from 0.7.0, and must be re-enriched."""
 
-    Removed in 0.7.0 along with ``LEGACY_HASH_COLUMN`` — from then a pre-rename
-    shard is a missing-column error and must be re-enriched.
-    """
-
-    def _legacy(self, schema: pa.Schema) -> pa.Schema:
-        return pa.schema([
-            pa.field(LEGACY_HASH_COLUMN, f.type) if f.name == "source_hash" else f
-            for f in schema
-        ])
-
-    def test_entities_shard_written_under_the_old_name(self, tmp_path: Path) -> None:
-        text = _make_text()
-        enrichment = _make_enrichment(text)
+    def test_entities_shard_written_under_the_old_name_is_refused(self, tmp_path: Path) -> None:
         base = tmp_path / "batch-0001.parquet"
-        write_enrichment_entities_shard([("hash1", enrichment)], base)
-        current = read_enrichment_entities(base).to_pylist()
+        write_enrichment_entities_shard([("hash1", _make_enrichment(_make_text()))], base)
+        path = enrichment_entities_path_for(base)
+        table = pq.read_table(str(path))
+        pq.write_table(table.rename_columns([
+            PRE_0_6_HASH_COLUMN if n == "source_hash" else n for n in table.schema.names
+        ]), str(path))
 
-        legacy_table = pq.read_table(str(enrichment_entities_path_for(base)))
-        legacy_table = legacy_table.rename_columns([
-            LEGACY_HASH_COLUMN if n == "source_hash" else n for n in legacy_table.schema.names
-        ]).cast(self._legacy(ENTITY_SCHEMA))
-        pq.write_table(legacy_table, str(enrichment_entities_path_for(base)))
-
-        assert read_enrichment_entities(base).to_pylist() == current
-
-    def test_graph_edges_shard_written_under_the_old_name(self, tmp_path: Path) -> None:
-        text = _make_text()
-        graph = build_document_graph("hash1", _make_enrichment(text), [])
-        base = tmp_path / "batch-0001.parquet"
-        write_graph_edges_shard([("hash1", graph)], base)
-        current = read_graph_edges(base).to_pylist()
-
-        legacy_table = pq.read_table(str(graph_edges_path_for(base)))
-        legacy_table = legacy_table.rename_columns([
-            LEGACY_HASH_COLUMN if n == "source_hash" else n for n in legacy_table.schema.names
-        ]).cast(self._legacy(GRAPH_EDGE_SCHEMA))
-        pq.write_table(legacy_table, str(graph_edges_path_for(base)))
-
-        assert read_graph_edges(base).to_pylist() == current
+        with pytest.raises(ValueError, match="missing columns.*source_hash"):
+            read_enrichment_entities(base)

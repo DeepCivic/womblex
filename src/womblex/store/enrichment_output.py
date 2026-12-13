@@ -362,8 +362,7 @@ def write_enrichment_metadata(
 # parquet per extraction batch, joinable to ``*.elements.parquet`` /
 # ``*.chunks.parquet`` on ``source_hash`` — the column every sidecar in the
 # library names its document identity with, these three included since 0.6.0.
-# They carried the same values under ``document_id`` before that; see
-# ``LEGACY_HASH_COLUMN`` for the reader shim and its removal release.
+# A shard written before that names it ``document_id`` and must be re-enriched.
 
 ENRICHMENT_ENTITIES_SUFFIX = ".enrichment_entities.parquet"
 ENRICHMENT_META_SUFFIX = ".enrichment_meta.parquet"
@@ -532,21 +531,8 @@ def _write_enrichment_rows(
     _write_rows(rows, path, schema, metadata=metadata)
 
 
-#: The name these three sidecars gave their document identity column before
-#: 0.6.0. Values were byte-identical to the ``source_hash`` every other sidecar
-#: joins on, so a shard written under the old name reads back through
-#: :func:`_read_enrichment_shard` as if it had been written under the new one.
-#: **Removed in 0.7.0** — from then a pre-0.6.0 shard is a missing-column error
-#: and must be re-enriched.
-LEGACY_HASH_COLUMN = "document_id"
-
-
 def _read_enrichment_shard(path: Path, schema: pa.Schema) -> pa.Table:
     raw = pq.read_table(str(path))
-    if "source_hash" not in raw.schema.names and LEGACY_HASH_COLUMN in raw.schema.names:
-        raw = raw.rename_columns([
-            "source_hash" if n == LEGACY_HASH_COLUMN else n for n in raw.schema.names
-        ])
     backfill = _ENTITY_NULL_BACKFILL if schema is ENTITY_SCHEMA else (
         _META_NULL_BACKFILL if schema is ENRICHMENT_META_SCHEMA else ())
     for name in backfill:
