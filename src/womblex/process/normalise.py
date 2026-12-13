@@ -27,8 +27,9 @@ v1 scope (intra-element):
   letterhead / font-map typos. Empty by default: corpus-driven, never
   hardcoded into core.
 - :func:`drop_footnote_markers` — remove the raised runs the extractor
-  recorded (``meta["superscript"]``) that read as footnote markers, so
-  ``satisfactory2`` reads ``satisfactory``. Off by default.
+  recorded (``meta["superscript"]``), and the superscript digits a producer
+  wrote as characters (``satisfactory²``, as an OCR engine does), that read as
+  footnote markers, so ``satisfactory2`` reads ``satisfactory``. Off by default.
 
 Deferred (cross-element, needs a reassembly join-hint): re-joining
 redaction-induced paragraph breaks — the PDF text layer returns text either side of
@@ -42,6 +43,8 @@ import re
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+
+from womblex.ingest.inline_marks import tidy_ranges
 
 # Horizontal-whitespace runs (never newlines — line structure is meaningful
 # for page mapping and table rejoin). Collapsed to a single space; a lone tab
@@ -173,16 +176,29 @@ _NOTE_LETTER = re.compile(r"[a-z]")
 # A word's closing punctuation, which a marker may follow as it follows a letter.
 _CLOSERS = frozenset(".,;:!?)]}%'\"’”…")
 # A unit a raised 2 or 3 is the power of (`40 m2` is square metres, not a note).
-_UNIT_BEFORE = re.compile(r"(?<![^\W\d_])(?:m|cm|mm|km|ft)$")
+_UNIT_BEFORE = re.compile(r"(?<![^\W\d_])(?:m|cm|mm|km|ft)$", re.IGNORECASE)
+# A sign before a raised number makes it a power (`10⁻⁹`, written with a minus or a macron).
+_EXPONENT_SIGNS = frozenset("⁻⁺ˉ")
 _NUMBER_BEFORE = re.compile(r"[\d.,]+$")
+# Superscript digits written as characters. No extractor records a range for
+# them: the producer chose the character (PP-OCRv5 emits `²` for a raised 2 it
+# reads as one, a DOCX may be typed with `¹`), so they are raised runs already.
+_SUPERSCRIPT_DIGITS = "⁰¹²³⁴⁵⁶⁷⁸⁹"
+_SUPERSCRIPT_RUN = re.compile(f"[{_SUPERSCRIPT_DIGITS}]+")
+_ASCII_DIGITS = str.maketrans(_SUPERSCRIPT_DIGITS, "0123456789")
+
+
+def superscript_characters(text: str) -> list[tuple[int, int]]:
+    """The ranges of *text* written in superscript digits."""
+    return [m.span() for m in _SUPERSCRIPT_RUN.finditer(text)]
 
 
 def _is_footnote_marker(text: str, start: int, end: int) -> bool:
     if start <= 0 or end > len(text):
         return False  # at a block's start it is a footnote's own label, which is kept
-    mark, before = text[start:end], text[start - 1]
-    if before.isspace():
-        return False
+    mark, before = text[start:end].translate(_ASCII_DIGITS), text[start - 1]
+    if before.isspace() or before in _EXPONENT_SIGNS or mark.strip("0") == "":
+        return False  # no word to mark, a signed power, or a degree sign (no note is numbered 0)
     if _NOTE_BRACKETED.fullmatch(mark):
         return True
     word_end = before.isalpha() or before in _CLOSERS
@@ -235,15 +251,18 @@ def normalise_text(
     only fires on page-furniture kinds (``footer`` / ``header``) where the
     spaced-glyph artefact occurs, so it can't damage body prose containing
     the word "page". *superscripts* are the element's raised ranges, read by
-    ``footnote_markers`` first, while they still index *text*.
+    ``footnote_markers`` first, while they still index *text*, together with
+    the superscript digits *text* is written in.
     """
     if not text:
         return text, 0
 
     total = 0
-    if transforms.footnote_markers and superscripts:
-        text, n = drop_footnote_markers(text, superscripts)
-        total += n
+    if transforms.footnote_markers:
+        raised = tidy_ranges(text, [*superscripts, *superscript_characters(text)])
+        if raised:
+            text, n = drop_footnote_markers(text, raised)
+            total += n
     if transforms.unicode_hygiene:
         text, n = normalise_unicode(text)
         total += n
@@ -267,4 +286,5 @@ __all__ = [
     "drop_footnote_markers",
     "normalise_text",
     "normalise_unicode",
+    "superscript_characters",
 ]

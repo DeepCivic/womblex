@@ -78,6 +78,38 @@ def test_off_by_default_and_without_ranges_nothing_is_dropped() -> None:
     )
 
 
+_ON = NormaliseTransforms(footnote_markers=True)
+
+
+@pytest.mark.parametrize(("text", "want"), [
+    # As PP-OCRv5 read raised markers on a scan-like page.
+    ("The outcome was satisfactory² and noted.", "The outcome was satisfactory and noted."),
+    ("Revenue rose in March 20208⁸ overall.", "Revenue rose in March 20208 overall."),  # half-read: stays wrong
+    ("as the Code requires¹²³ of", "as the Code requires of"),
+    ("Clause 4.2¹⁴ applies", "Clause 4.2 applies"),
+    # What is not a marker stays.
+    ("An area of 40 m² was cleared.", "An area of 40 m² was cleared."),
+    ("fire exceeds 29kW/m². There", "fire exceeds 29kW/m². There"),
+    ("rose by 10⁶ tonnes", "rose by 10⁶ tonnes"),
+    ("¹ Letter from the respondent", "¹ Letter from the respondent"),
+    ("Emissions of CO₂ fell.", "Emissions of CO₂ fell."),
+    ("a 180⁰ degree turn", "a 180⁰ degree turn"),            # a zero is a degree sign
+    ("the sub-Antarctic (54⁰ South", "the sub-Antarctic (54⁰ South"),
+    ("a permeability of 10ˉ⁹ to 10⁻⁷m/s", "a permeability of 10ˉ⁹ to 10⁻⁷m/s"),  # signed powers
+    ("$158,550 pa net (150.M² pa net)", "$158,550 pa net (150.M² pa net)"),        # a unit in capitals
+])
+def test_superscript_digits_written_as_characters_are_read_as_raised(text: str, want: str) -> None:
+    assert normalise_text(text, "paragraph", _ON)[0] == want
+
+
+def test_a_recorded_range_over_a_superscript_character_is_dropped_once() -> None:
+    assert normalise_text("satisfactory² overall", "paragraph", _ON, [(12, 13)]) == ("satisfactory overall", 1)
+
+
+def test_superscript_characters_are_left_alone_when_off() -> None:
+    assert normalise_text("satisfactory²", "paragraph", NormaliseTransforms()) == ("satisfactory²", 0)
+
+
 def test_the_stage_reads_superscript_meta(tmp_path: Path) -> None:
     marked = _element_row(0, "paragraph", "The bids were satisfactory2 overall.")
     marked["meta"] = [("superscript", "26-27")]

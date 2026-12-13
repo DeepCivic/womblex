@@ -208,7 +208,8 @@ The file's sensitivity is `raw`: each row carries the text around its span
 - A footnote marker run on to a number with no separator (`2020` then `88`
   extracted as `202088`) is read as that number. The text is verbatim from
   extraction and is not repaired here. Where the source raised the marker
-  (HTML, DOCX or a native PDF page), `normalise.footnote_markers` drops it from
+  (HTML, DOCX or a native PDF page), or OCR wrote it as a superscript digit
+  (`2020⁸⁸`), `normalise.footnote_markers` drops it from
   the normalised layer, which this stage reads under `text_source: normalised`.
 - Sentences are split on terminal punctuation followed by a capital letter. A
   cue binds to the figures of its own sentence only, so a `Source:` line under a
