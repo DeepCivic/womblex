@@ -31,7 +31,6 @@ from womblex.ingest.pdf.types import (
     Block,
     Drawing,
     FoundTable,
-    Matrix,
     PageImage,
     Rect,
     TableStrategy,
@@ -105,10 +104,6 @@ class ImagePage:
     @property
     def rotation(self) -> int:
         return 0
-
-    @property
-    def rotation_matrix(self) -> Matrix:
-        return (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 
     @property
     def doc_name(self) -> str:

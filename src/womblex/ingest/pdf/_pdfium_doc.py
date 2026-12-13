@@ -3,8 +3,11 @@
 PDFium's coordinates are PDF user space, origin bottom-left, y growing upward;
 `types.py`'s are MuPDF's, origin at the crop box's top-left, y downward. Every
 rect leaves this module through `PdfiumPage._rect`, which does that flip, so no
-caller sees pdfium's convention. Like MuPDF, objects are reported in unrotated
-page space while `rect` is the rotated page.
+caller sees pdfium's convention. Every box is on the page as displayed, its
+``/Rotate`` applied, the frame `rect` and `render` already have: MuPDF reported
+objects in the unrotated page, and its callers each had to turn them (see
+`docs/decisions.md`). Text is read and grouped unrotated, where pdfium orders
+it and MuPDF's grouping was measured, then turned.
 
 Text is `_text.py` and the table finder is `_tables.py`.
 
@@ -45,6 +48,15 @@ if TYPE_CHECKING:
     from womblex.ingest.pdf.types import Document
 
 _IDENTITY: Matrix = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+
+
+def _display(rotation: int, width: float, height: float) -> Matrix | None:
+    """Unrotated top-left space onto the page as displayed, ``None`` when upright."""
+    return {
+        90: (0.0, 1.0, -1.0, 0.0, height, 0.0),
+        180: (-1.0, 0.0, 0.0, -1.0, width, height),
+        270: (0.0, -1.0, 1.0, 0.0, 0.0, width),
+    }.get(rotation)
 
 
 def _compose(inner: Matrix, outer: Matrix) -> Matrix:
@@ -102,18 +114,24 @@ class PdfiumPage:
         self._page = page
         self._number = number
         self._source = source
-        left, _bottom, _right, top = page.get_cropbox()
+        left, bottom, right, top = page.get_cropbox()
         self._origin = (left, top)
+        self._shown = _display(int(page.get_rotation()), right - left, top - bottom)
         self._char_cache: list[_text.Char] | None = None
 
-    def _rect(self, box: tuple[float, float, float, float], matrix: Matrix = _IDENTITY) -> Rect:
-        """A user-space box, through *matrix*, into top-left page space."""
+    def _unturned(self, box: tuple[float, float, float, float], matrix: Matrix = _IDENTITY) -> Rect:
+        """A user-space box, through *matrix*, into top-left page space before ``/Rotate``."""
         x0, y0, x1, y1 = Rect.of(box).transform(matrix).as_tuple()
         left, top = self._origin
         return Rect.of((x0 - left, top - y1, x1 - left, top - y0))
 
+    def _rect(self, box: tuple[float, float, float, float], matrix: Matrix = _IDENTITY) -> Rect:
+        """A user-space box, through *matrix*, onto the page as displayed."""
+        rect = self._unturned(box, matrix)
+        return rect if self._shown is None else rect.transform(self._shown)
+
     def _flip(self, box: tuple[float, float, float, float]) -> Rect:
-        """`_rect` without a matrix, for the per-character hot path."""
+        """`_unturned` without a matrix, for the per-character hot path."""
         left, top = self._origin
         return Rect.of((box[0] - left, top - box[3], box[2] - left, top - box[1]))
 
@@ -150,24 +168,13 @@ class PdfiumPage:
         return int(self._page.get_rotation())
 
     @property
-    def rotation_matrix(self) -> Matrix:
-        """MuPDF's: unrotated top-left space onto the rotated page."""
-        left, bottom, right, top = self._page.get_cropbox()
-        w, h = right - left, top - bottom
-        return {
-            90: (0.0, 1.0, -1.0, 0.0, h, 0.0),
-            180: (-1.0, 0.0, 0.0, -1.0, w, h),
-            270: (0.0, -1.0, 1.0, 0.0, 0.0, w),
-        }.get(self.rotation, _IDENTITY)
-
-    @property
     def doc_name(self) -> str:
         return self._doc.name
 
     def _text_boxes(self, textpage: pdfium.PdfTextPage) -> list[tuple[Rect, str]]:
-        """Each text object's box in top-left page space and its text, in content order."""
+        """Each text object's unturned box and its text, in content order, as `read_chars` reads."""
         return [
-            (self._rect(obj.get_bounds(), matrix), _wide_string(pdfium_c.FPDFTextObj_GetText, obj.raw, textpage.raw))
+            (self._unturned(obj.get_bounds(), matrix), _wide_string(pdfium_c.FPDFTextObj_GetText, obj.raw, textpage.raw))
             for obj, matrix in self._objects()
             if obj.type == pdfium_c.FPDF_PAGEOBJ_TEXT
         ]
@@ -175,28 +182,32 @@ class PdfiumPage:
     def _chars(self) -> list[_text.Char]:
         if self._char_cache is None:
             self._char_cache = _text.read_chars(
-                self._page, self._flip, self._rect(self._page.get_cropbox()), self._text_boxes,
+                self._page, self._flip, self._unturned(self._page.get_cropbox()), self._text_boxes,
             )
         return self._char_cache
+
+    def _shown_chars(self) -> list[_text.Char]:
+        chars = self._chars()
+        return chars if self._shown is None else _text.turn_chars(chars, self._shown)
 
     def plain_text(self, *, dehyphenate: bool = True) -> str:
         return _text.plain_text(self._chars())
 
     def text_dict(self) -> list[Block]:
-        return _text.text_dict(self._chars())
+        return _text.text_dict(self._chars(), self._shown)
 
     def words(self, *, dehyphenate: bool = True) -> list[Word]:
-        return _text.words(self._chars())
+        return _text.words(self._chars(), self._shown)
 
     def text_blocks(self, *, dehyphenate: bool = True) -> list[Block]:
-        return _text.text_blocks(self._chars())
+        return _text.text_blocks(self._chars(), self._shown)
 
     def find_tables(self, *, strategy: TableStrategy = "lines") -> list[FoundTable]:
-        return _tables.find_tables(
-            strategy, self.rect, self._chars,
-            lambda: _tables.read_polylines(self._path_objects(), self._origin),
-            rotation=self.rotation_matrix if self.rotation else None,
-        )
+        def polylines() -> Iterator[_tables.Polyline]:
+            runs = _tables.read_polylines(self._path_objects(), self._origin)
+            return runs if self._shown is None else _tables.turn_polylines(runs, self._shown)
+
+        return _tables.find_tables(strategy, self.rect, self._shown_chars, polylines)
 
     def render(self, *, dpi: int, clip: Rect | None = None) -> np.ndarray:
         x0, y0, x1, y1 = render_box(self.rect, dpi, clip)

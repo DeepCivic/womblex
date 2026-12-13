@@ -25,12 +25,12 @@ from __future__ import annotations
 import ctypes
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import pypdfium2.raw as pdfium_c  # type: ignore[import-untyped]
 
-from womblex.ingest.pdf.types import Block, Line, Rect, Span, Word
+from womblex.ingest.pdf.types import Block, Line, Matrix, Rect, Span, Word
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -175,6 +175,21 @@ def read_chars(
         return out
     finally:
         textpage.close()
+
+
+def turn_chars(chars: list[Char], matrix: Matrix) -> list[Char]:
+    """*chars* through *matrix*: box and origin, and the direction through its linear part."""
+    a, b, c, d, e, f = matrix
+    return [
+        replace(
+            ch, box=ch.box.transform(matrix),
+            direction=(round(a * ch.direction[0] + c * ch.direction[1], 2) + 0.0,
+                       round(b * ch.direction[0] + d * ch.direction[1], 2) + 0.0),
+            origin=None if ch.origin is None else (
+                a * ch.origin[0] + c * ch.origin[1] + e, b * ch.origin[0] + d * ch.origin[1] + f),
+        )
+        for ch in chars
+    ]
 
 
 def _restore_content_order(chars: list[Char], text_boxes: Callable[[], list[tuple[Rect, str]]]) -> None:
@@ -370,28 +385,34 @@ def _same_block(prev: _Line, line: _Line) -> bool:
     return along in _HORIZONTAL and abs(pitch) <= _MAX_PITCH * last.size and qx - px <= _INDENT
 
 
-def segment(chars: list[Char]) -> list[list[_Line]]:
-    """Characters into blocks of lines."""
+def segment(chars: list[Char], turn: Matrix | None = None) -> list[list[_Line]]:
+    """Characters into blocks of lines, each line's characters then through *turn*.
+
+    Grouping is measured where the characters were read, as MuPDF grouped them;
+    *turn* only carries the finished lines onto the page as displayed.
+    """
     blocks: list[list[_Line]] = []
     for line in _lines(chars):
         if blocks and _same_block(blocks[-1][-1], line):
             blocks[-1].append(line)
         else:
             blocks.append([line])
-    return blocks
+    if turn is None:
+        return blocks
+    return [[_Line(turn_chars(line.chars, turn)) for line in block] for block in blocks]
 
 
 def plain_text(chars: list[Char]) -> str:
     return "".join(f"{line.text}\n" for block in segment(chars) for line in block)
 
 
-def text_blocks(chars: list[Char]) -> list[Block]:
+def text_blocks(chars: list[Char], turn: Matrix | None = None) -> list[Block]:
     return [
         Block(
             bbox=_union([line.box for line in block]), number=number,
             text="".join(f"{line.text}\n" for line in block),
         )
-        for number, block in enumerate(segment(chars))
+        for number, block in enumerate(segment(chars, turn))
     ]
 
 
@@ -414,20 +435,20 @@ def _spans(line: _Line) -> tuple[Span, ...]:
     )
 
 
-def text_dict(chars: list[Char]) -> list[Block]:
+def text_dict(chars: list[Char], turn: Matrix | None = None) -> list[Block]:
     """Blocks with lines and spans."""
     return [
         Block(
             bbox=_union([line.box for line in block]), number=number,
             lines=tuple(Line(bbox=line.box, spans=_spans(line)) for line in block),
         )
-        for number, block in enumerate(segment(chars))
+        for number, block in enumerate(segment(chars, turn))
     ]
 
 
-def words(chars: list[Char]) -> list[Word]:
+def words(chars: list[Char], turn: Matrix | None = None) -> list[Word]:
     out: list[Word] = []
-    for block_no, block in enumerate(segment(chars)):
+    for block_no, block in enumerate(segment(chars, turn)):
         for line_no, line in enumerate(block):
             word_no = 0
             run: list[Char] = []

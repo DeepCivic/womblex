@@ -165,6 +165,8 @@ def _find_native_tables(
     import io as _io
     import sys
 
+    from womblex.ingest.table_marks import cell_marks
+
     found: list[tuple[TableData, Rect, list[list]]] = []
     pw, ph = page.rect.width, page.rect.height
 
@@ -199,6 +201,7 @@ def _find_native_tables(
                 TableData(
                     headers=headers, rows=rows, position=pos, confidence=0.8,
                     cell_boxes=_cell_boxes(tbl, pw, ph),
+                    meta=cell_marks(page.text_dict(), tbl.cell_boxes),
                 ),
                 rect,
                 extracted,
@@ -219,6 +222,7 @@ def _find_native_tables(
                 TableData(
                     headers=headers, rows=rows, position=pos, confidence=0.6,
                     cell_boxes=_cell_boxes(tbl, pw, ph),
+                    meta=cell_marks(page.text_dict(), tbl.cell_boxes),
                 ),
                 rect,
                 extracted,
@@ -362,16 +366,13 @@ def _build_text_blocks(
     page: Page,
     *,
     exclude_rects: Sequence[Rect] | None = None,
-    displayed_rects: Sequence[Rect] | None = None,
 ) -> list[TextBlock]:
     """Extract text blocks with positional data and type classification.
 
     A block whose centre falls inside an ``exclude_rects`` rect (a table the
     page emits as its own element) is left out, so table text is not also a
-    paragraph. ``displayed_rects`` are the same in the page's rotated, displayed
-    frame, so a block is rotated into it before the test.
+    paragraph.
     """
-    matrix = page.rotation_matrix if page.rotation else None
     blocks: list[TextBlock] = []
     pw, ph = page.rect.width, page.rect.height
 
@@ -380,10 +381,6 @@ def _build_text_blocks(
             continue
         if exclude_rects and _centre_in_any(block.bbox, exclude_rects):
             continue
-        if displayed_rects:
-            shown = block.bbox if matrix is None else block.bbox.transform(matrix)
-            if _centre_in_any(shown, displayed_rects):
-                continue
         pos = _normalise_bbox(block.bbox.as_tuple(), pw, ph)
 
         # Collect text + typography signals from spans

@@ -41,6 +41,8 @@ class TableData:
     context: dict[str, str] = field(default_factory=dict)
     cell_boxes: dict[tuple[int, int], Position] = field(default_factory=dict)
     """Normalised cell boxes by (row, col) in the headers-then-rows grid; absent where unknown."""
+    #: Element ``meta`` the table carries through (the cells holding raised or lowered text).
+    meta: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -104,7 +106,7 @@ def table_to_element(
         page=page, bbox=t.position,
         cells=cells, header_rows=[0] if t.headers else [],
         confidence=t.confidence,
-        meta={**({"context_" + k: v for k, v in t.context.items()} if t.context else {})},
+        meta={**({"context_" + k: v for k, v in t.context.items()} if t.context else {}), **t.meta},
     )
 
 

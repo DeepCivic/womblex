@@ -126,11 +126,9 @@ def _apply_native_page(
     accum.confidence = 95.0
     # A ruled table is its own element: its text is not also a paragraph. A
     # text-strategy hit keeps its prose, for the over-firing reason above.
-    # ``table_zone`` is the spreadsheet-print table's area, in the displayed frame.
+    # ``table_zone`` is the spreadsheet-print table's area.
     accum.blocks.extend(_build_text_blocks(
-        page,
-        exclude_rects=ruled_rects,
-        displayed_rects=[table_zone] if table_zone else None,
+        page, exclude_rects=[*ruled_rects, table_zone] if table_zone else ruled_rects,
     ))
     accum.tables.extend(td for td, _rect, _cells in table_records)
     accum.forms.extend(_extract_forms(page))

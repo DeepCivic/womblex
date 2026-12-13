@@ -46,7 +46,7 @@ womblex/
 │   │   ├── pdf/                 # The PDF seam — backend-neutral types the extractors are written against
 │   │   │   ├── __init__.py      # open_document(path) — the one entry point; imports the backend at call time
 │   │   │   ├── types.py         # Rect / Word / Span / Line / Block / FoundTable / Drawing / Widget / PageImage + the Page and Document protocols
-│   │   │   ├── _pdfium_doc.py   # The pypdfium2 backend: document, page geometry, render, images, drawings, widgets
+│   │   │   ├── _pdfium_doc.py   # The pypdfium2 backend: document, page geometry, render, images, drawings, widgets — every box on the page as displayed
 │   │   │   ├── _tables.py       # pdfium table finder: pdfplumber's TableFinder fed pdfium path edges and character boxes
 │   │   │   ├── _text.py         # pdfium text engine: characters rebuilt into lines, blocks, spans, words; effective size, page clip, bold detection
 │   │   │   └── _image.py        # Raster images through Pillow as image-only pages, one per frame, MuPDF's page-rect rule
@@ -55,6 +55,7 @@ womblex/
 │   │   ├── orchestrator.py      # Plan-driven PDF extractor — walks per-page profiles, dispatches operations
 │   │   ├── elements.py          # Element model + kinds + Cell / FieldEntry / BBox (canonical)
 │   │   ├── inline_marks.py      # Superscript / subscript ranges on Element.meta; the text is left verbatim
+│   │   ├── table_marks.py       # Native PDF table cells holding raised / lowered text, named on the table's meta
 │   │   ├── views.py             # ExtractionResult + legacy view types (TableData / FormField / TextBlock / ImageData) as read-only projections over elements
 │   │   ├── extract.py           # extract_text() entry point + page-level primitives (re-exports views)
 │   │   ├── forms.py             # Form-pair extraction (AcroForm + spatial + line-based for OCR)

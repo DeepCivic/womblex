@@ -38,11 +38,12 @@ PARITY = {
 #: paragraphs and one heading that MuPDF counted were the ruled table's own text,
 #: which is now the table element alone. The FOI index's eight headings and 148
 #: paragraphs were the manifest's own rows, now the table alone; the two blocks
-#: left are the metadata lines above the header.
+#: left are the metadata lines above the header, at the top of the page as
+#: displayed (MuPDF's unrotated frame put them at the bottom, as footers).
 KINDS = {
     AUDIT_PDF: {"header": 6, "paragraph": 18, "footer": 6, "page_break": 5, "table": 1},
     SPACING_PDF: {"header": 6, "heading": 6, "page_break": 5, "paragraph": 12},
-    FOI_INDEX_PDF: {"footer": 2, "page_break": 3, "table": 1},
+    FOI_INDEX_PDF: {"header": 2, "page_break": 3, "table": 1},
 }
 
 
