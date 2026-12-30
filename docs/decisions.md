@@ -287,6 +287,16 @@ One anchor shape replaces the per-sidecar anchors of `money_spans`,
 - **Masking never depends on anchoring.** A table chunk that does not line up with
   its table takes no table spans and reads `not_masked` (offset masking there
   would be unsafe), and its span rows are located to the document or the chunk.
+- **A graph span masks only where its mention's own text is** (2026-12). Each
+  mention overlapping a chunk is compared with the enricher's `mention_text`; one
+  that does not hold it means the offsets are another text's (a chunk or an
+  enrichment left from an earlier text layer), so the chunk takes no graph spans
+  and reads `not_masked`. A narrative chunk out of step with its source is masked
+  only when every mention proves its place and none of the document's mentions is
+  left standing in it. *Rejected:* masking by offset and warning, which labelled
+  text `masked` with the name still in it, and searching for the name.
+- **Table evidence reads the cells the chunker read.** Under `text_source:
+  spellfix` that is the repaired cells, so a repaired table's chunks line up.
 - **A link is checked against the enricher's text for the mention** (`mention_text`),
   not its `candidate_text`: `name` is the entity's, the same for every mention, so
   it differs from a mention's own text ("the Minister" against "Jane Doe").

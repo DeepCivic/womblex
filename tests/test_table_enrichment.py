@@ -60,8 +60,8 @@ def test_table_mentions_are_kept_apart_from_the_narrative_spans(tmp_path):
 
     known, in_tables = _known_spans_by_doc(base, {"natural"}, set(PIIConfig().entities))
 
-    assert {e for _s, _e, _t, e in known[DOC]} == {"p1"}
-    assert {e for _s, _e, _t, e in in_tables[(DOC, 1, None)]} == {"t0:p1"}
+    assert {span[3] for span, _said in known[DOC]} == {"p1"}
+    assert {span[3] for span, _said in in_tables[(DOC, 1, None)]} == {"t0:p1"}
 
 
 def test_graph_refresh_leaves_table_mentions_alone(tmp_path):

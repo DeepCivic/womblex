@@ -121,6 +121,7 @@ def pii_shards(
         enriched_docs, table_docs = _enriched_docs(base)
         indexes = EvidenceIndexes(base, text_source)
         off_source = 0
+        unplaced = 0
 
         # Group chunks per doc, in chunk_index order, so <ENTITY_n> numbering is
         # stable across a document (a doc's chunks all live in this one batch).
@@ -153,13 +154,19 @@ def pii_shards(
                     table.markdown if table else None)
                 aligned = source is not None and source[start:start + len(text)] == text
                 off_source += index is not None and not aligned
-                chunk_known, covered = known, doc_enriched
-                if not is_narrative:
-                    chunk_known = (
-                        table_known.get((source_hash, table.elem_order, table.sheet))
-                        if table is not None and aligned else None
-                    )
-                    covered = aligned and source_hash in table_docs
+                # Offsets mask the right characters only where the chunk lines up with its source,
+                # so a chunk that does not is masked only if its mentions prove their own places.
+                # Without the elements there is no source to line a narrative chunk up with.
+                mentions = known if is_narrative else (
+                    table_known.get((source_hash, table.elem_order, table.sheet)) if table is not None else None)
+                in_step = aligned or (is_narrative and index is None)
+                chunk_known = (
+                    _spans_in(mentions or [], text, start, prove=not in_step)
+                    if in_step or is_narrative else None
+                )
+                unplaced += in_step and chunk_known is None
+                covered = in_step and chunk_known is not None and (
+                    doc_enriched if is_narrative else source_hash in table_docs)
                 spans = []
                 if text.strip():
                     spans = cleaner.detect_spans(
@@ -232,8 +239,14 @@ def pii_shards(
         if off_source:
             logger.warning(
                 "pii_shards: %s has %d chunk(s) that do not line up with their source text; "
-                "their spans are located to the document or chunk, and a table chunk takes "
-                "no table spans", base.stem, off_source,
+                "a table chunk takes no graph spans, a narrative chunk only where every mention holds "
+                "its own text, and their spans are located to the document or chunk",
+                base.stem, off_source,
+            )
+        if unplaced:
+            logger.warning(
+                "pii_shards: %s has %d chunk(s) where the enrichment's offsets do not hold its own "
+                "mentions (enriched from other text?); they take no graph spans", base.stem, unplaced,
             )
         uncovered = sum(1 for r in clean_rows if r["mask_status"] == MASK_NOT_MASKED)
         if uncovered:
@@ -248,6 +261,39 @@ def pii_shards(
         spans_written=spans_written,
         chunks_masked=chunks_masked,
     )
+
+
+_Mention = tuple[tuple[int, int, str, str], str | None]
+
+
+def _spans_in(
+    mentions: list[_Mention], text: str, start: int, *, prove: bool = False,
+) -> list[tuple[int, int, str, str]] | None:
+    """The spans of *mentions* overlapping the chunk *text* at *start*, or ``None`` when one does not
+    hold its own text there: the offsets are another text's, and masking by them would leave the
+    name in place.
+
+    A mention with no recorded text (contract before 1.5) is taken at its offsets, unless *prove*,
+    for a chunk out of step with its source: then every mention must hold its text, and none of the
+    document's mentions may be left standing elsewhere in the chunk.
+    """
+    end = start + len(text)
+    spans = []
+    rest = text
+    for span, said in mentions:
+        lo, hi = max(span[0], start), min(span[1], end)
+        if lo >= hi:
+            continue
+        if said is None and prove:
+            return None
+        if said is not None and text[lo - start:hi - start] != said[lo - span[0]:hi - span[0]]:
+            return None
+        spans.append(span)
+        if prove:  # blanked in place, so what is left is what masking would leave
+            rest = rest[:lo - start] + "\0" * (hi - lo) + rest[hi - start:]
+    if prove and any(said and said in rest for _, said in mentions):
+        return None
+    return spans
 
 
 def _mask_status(masked: bool, covered: bool) -> str:
@@ -325,15 +371,15 @@ def _known_spans_by_doc(
     person_types: set[str],
     entities: set[str],
 ) -> tuple[
-    dict[str, list[tuple[int, int, str, str]]],
-    dict[tuple[str, int | None, str | None], list[tuple[int, int, str, str]]],
+    dict[str, list[_Mention]],
+    dict[tuple[str, int | None, str | None], list[_Mention]],
 ]:
     """Build ``(narrative, table)`` known spans from enrichment.
 
     Maps the Kanon-2 taxonomy onto PII tags: ``entity_type ∈ person_types`` →
     ``PERSON``; ``entity_type == 'address'`` → ``ADDRESS`` (each gated by
-    ``entities``). Narrative spans are ``source_hash -> [(start, end, PII_TYPE,
-    entity_id)]`` in full-narrative coordinates (the space narrative chunks index
+    ``entities``). Narrative spans are ``source_hash -> [((start, end, PII_TYPE,
+    entity_id), mention_text)]`` in full-narrative coordinates (the space narrative chunks index
     into); table spans are keyed ``(source_hash, elem_order, sheet)`` and index
     that table's markdown (the space its chunks index into). ``entity_id`` carries
     the graph grouping for numbering.
@@ -342,8 +388,8 @@ def _known_spans_by_doc(
     if not path.exists():
         return {}, {}
     table = read_enrichment_entities(path)
-    narrative: dict[str, list[tuple[int, int, str, str]]] = {}
-    in_tables: dict[tuple[str, int | None, str | None], list[tuple[int, int, str, str]]] = {}
+    narrative: dict[str, list[_Mention]] = {}
+    in_tables: dict[tuple[str, int | None, str | None], list[_Mention]] = {}
     want_person = "PERSON" in entities
     want_address = "ADDRESS" in entities
     for r in table.to_pylist():
@@ -356,7 +402,7 @@ def _known_spans_by_doc(
             continue
         if r["mention_start"] < 0 or r["mention_end"] <= r["mention_start"]:
             continue
-        span = (r["mention_start"], r["mention_end"], tag, r["entity_id"] or "")
+        span = ((r["mention_start"], r["mention_end"], tag, r["entity_id"] or ""), r["mention_text"])
         if r["text_layer"] == TABLE_LAYER:
             in_tables.setdefault((r["source_hash"], r["elem_order"], r["sheet"]), []).append(span)
         else:
