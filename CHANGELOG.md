@@ -8,6 +8,11 @@ Entries are terse by design; rationale lives in the PR/commit history.
 
 ## [Unreleased]
 
+### Fixed
+- **`enrich` runs on an object store again.** Its contract did not declare `*.table_cells.parquet`, which `enrichment.include_tables` (on by default) reads, so every store or fleet run of the stage failed.
+- **An API outage in `enrich` or `embed` is a failure, not an empty success.** A batch whose every request failed wrote empty sidecars; a store run published them, exited 0 and skipped the batch from then on. No sidecar is written for such a batch now, and `run-stage`, a workflow step, the fleet and the `enrich` / `embed` / `chunk` commands report it (exit 1). A store unit some of whose documents failed is published, marked `<run>/receipts/<stage>/<unit>.incomplete.json`, reported failed and never skipped; the fleet does not retry it by itself, since that would pay again for what succeeded (`retry-stage` runs it).
+- **`spellfix`'s repaired table cells reach a store run.** `*.spellfix_cells.parquet` was not staged in, so `chunk` and `enrich` read the unrepaired cells there.
+
 ## [0.7.0] - 2026-12-14
 
 ### Added

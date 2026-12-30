@@ -11,6 +11,9 @@ wrote it, and a unit is never skipped against its own workflow's receipt: a step
 publishing runs again, as before receipts, so its checksums are recorded. The receipt sits beside the run's
 `logs/`, outside `documents/`, so the sidecars stay identical to a local run's, aside from the write time
 (`womblex.written_at`) their footers carry.
+
+A unit that published but could not process every document leaves ``<unit>.incomplete.json`` instead, so
+neither dispatcher reads its outputs as finished; the run that completes it removes the marker.
 """
 
 from __future__ import annotations
@@ -61,6 +64,33 @@ def write_receipt(
                        contract.name, key, exc)
 
 
+_INCOMPLETE = ".incomplete.json"
+
+
+def _incomplete_key(shard_prefix: str, stage: str, unit: list[str]) -> str:
+    return receipt_key(shard_prefix, stage, unit).removesuffix(".json") + _INCOMPLETE
+
+
+def mark_incomplete(store: RemoteStore, shard_prefix: str, stage: str, unit: list[str], reason: str) -> None:
+    """Record that *unit*'s outputs do not cover every document. Written before they are published."""
+    body = json.dumps({"version": __version__, "reason": reason}, sort_keys=True)
+    store.write_stream(io.BytesIO(body.encode()), _incomplete_key(shard_prefix, stage, unit))
+
+
+def clear_incomplete(store: RemoteStore, shard_prefix: str, stage: str, unit: list[str]) -> None:
+    """Drop *unit*'s marker, if it has one: its outputs now cover every document."""
+    key = _incomplete_key(shard_prefix, stage, unit)
+    if store.exists(key):
+        store.delete(key)
+
+
+def incomplete_units(store: RemoteStore, shard_prefix: str, stage: str) -> frozenset[str]:
+    """The labels (a base, or ``run``) of *stage*'s units marked incomplete."""
+    directory = receipt_key(shard_prefix, stage, ["x"]).rsplit("/", 1)[0]
+    keys = store.list_files(directory, f"*{_INCOMPLETE}")
+    return frozenset(k.rsplit("/", 1)[-1].removesuffix(_INCOMPLETE) for k in keys)
+
+
 def input_fingerprints(store: RemoteStore, shard_prefix: str, keys: list[str]) -> dict[str, str]:
     """The inputs' fingerprints as a receipt records them, taken before the unit runs."""
     return _fingerprints(store, shard_prefix, keys)
@@ -78,6 +108,8 @@ def already_published(
         return False
     key = receipt_key(shard_prefix, contract.name, unit)
     present = set(store.list_files(shard_prefix, "*.parquet"))
+    if store.exists(_incomplete_key(shard_prefix, contract.name, unit)):
+        return False
     if not store.exists(key) or not _outputs_present(contract, config, shard_prefix, unit, present):
         return False
     try:
@@ -95,4 +127,7 @@ def already_published(
     return bool(recorded == current)
 
 
-__all__ = ["already_published", "input_fingerprints", "receipt_key", "write_receipt"]
+__all__ = [
+    "already_published", "clear_incomplete", "incomplete_units", "input_fingerprints", "mark_incomplete",
+    "receipt_key", "write_receipt",
+]

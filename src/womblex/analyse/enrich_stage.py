@@ -22,7 +22,8 @@ boundaries into
 sub-documents enriched separately and offset-merged
 (:func:`womblex.analyse.enrich_merge.merge_segment_results`). A failed request
 isolates to its group (those docs are left unprocessed so a resume retries
-them), mirroring the corpus-wide "individual document failures shouldn't stop
+them, and are counted in ``EnrichStageResult.docs_failed``; a batch whose every
+request failed writes no sidecar), mirroring the corpus-wide "individual document failures shouldn't stop
 the batch" policy. The downstream :mod:`womblex.link.stage` consumes the
 entities sidecar.
 
@@ -94,6 +95,8 @@ class EnrichStageResult:
     total_entities: int
     narrative_tokens: int = 0
     table_tokens: int = 0
+    docs_failed: int = 0  # documents with a failed request, a table's included
+    batches_failed: int = 0  # batches whose every request failed: no sidecar written
 
 
 def enrich_shards(
@@ -138,6 +141,8 @@ def enrich_shards(
     total_entities = 0
     narrative_tokens = 0
     table_tokens = 0
+    docs_failed = 0
+    batches_failed = 0
 
     for base in bases:
         if checkpoint_mgr is not None and _all_docs_checkpointed(
@@ -165,10 +170,15 @@ def enrich_shards(
             text_source=text_source, persist_document=persist_document,
             doc_ids_by_hash=doc_ids_by_hash,
         )
+        errored = {k.split(_SEP)[0] for k in errored_keys}
+        docs_failed += len(errored)
+        if errored and not all_results:  # empty sidecars would read as enriched, with nothing found
+            logger.error("enrich_shards: every request for %s failed; no sidecar written", base.stem)
+            batches_failed += 1
+            continue
         results = [(k, r) for k, r in all_results if _SEP not in k]
         doc_rows = [row for row in doc_rows if _SEP not in row[0]]
         table_results = _table_enrichments(all_results, tables)
-        errored = {k.split(_SEP)[0] for k in errored_keys}
         for _src, enr in results:
             total_entities += _entity_total(enr)
         total_entities += sum(_entity_total(t.result) for t in table_results)
@@ -219,6 +229,8 @@ def enrich_shards(
         total_entities=total_entities,
         narrative_tokens=narrative_tokens,
         table_tokens=table_tokens,
+        docs_failed=docs_failed,
+        batches_failed=batches_failed,
     )
 
 

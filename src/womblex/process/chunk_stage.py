@@ -79,6 +79,7 @@ class ChunkStageResult:
     batches_written: int
     docs_chunked: int
     total_chunks: int
+    unavailable: str = ""  # why nothing was chunked: AI chunking or the tokeniser is not usable here
 
 
 # ---------------------------------------------------------------------------
@@ -126,7 +127,7 @@ def chunk_shards(
                 "chunking.chunking_model to chunk offline with the local "
                 "tokeniser.", chunking_config.chunking_model, shard_dir,
             )
-            return ChunkStageResult(0, 0, 0)
+            return ChunkStageResult(0, 0, 0, "Isaacus is not available for AI chunking")
     elif not tokenizer_available(tokenizer):
         logger.warning(
             "chunk_shards: chunk-size tokeniser %r is not resolvable locally "
@@ -136,7 +137,7 @@ def chunk_shards(
             "tokenizer must be bundled to keep chunking offline.",
             chunking_config.tokenizer, shard_dir,
         )
-        return ChunkStageResult(0, 0, 0)
+        return ChunkStageResult(0, 0, 0, "the chunk-size tokeniser is not resolvable locally")
 
     chunker = create_chunker(
         tokenizer=tokenizer,

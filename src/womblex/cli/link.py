@@ -128,6 +128,10 @@ def cmd_enrich(args: argparse.Namespace) -> int:
         "Done: %d batches written, %d docs enriched, %d entities",
         result.batches_written, result.docs_enriched, result.total_entities,
     )
+    if result.docs_failed:
+        logger.error("%d document(s) were not enriched, or not in full; run the command again to retry them",
+                     result.docs_failed)
+        return 1
     return 0
 
 

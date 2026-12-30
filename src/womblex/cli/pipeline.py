@@ -513,6 +513,9 @@ def _cmd_chunk_shards(args: argparse.Namespace) -> int:
         "Done: %d batches written, %d docs chunked, %d total chunks",
         result.batches_written, result.docs_chunked, result.total_chunks,
     )
+    if result.unavailable:
+        logger.error("chunk --shards: nothing was chunked, %s", result.unavailable)
+        return 1
     return 0
 
 

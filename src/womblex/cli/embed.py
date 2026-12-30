@@ -98,6 +98,9 @@ def cmd_embed(args: argparse.Namespace) -> int:
     result = embed_shards(shard_dir, embedding_config, client=client, checkpoint_mgr=ckpt)
     logger.info("Done: %d batches written, %d chunks embedded",
                 result.batches_written, result.chunks_embedded)
+    if result.batches_failed:
+        logger.error("%d batch(es) were not embedded; run the command again to retry them", result.batches_failed)
+        return 1
     return 0
 
 
