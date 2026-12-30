@@ -331,6 +331,17 @@ def test_download_to_dir_refuses_a_key_that_would_escape_the_staging_dir(tmp_pat
     assert not (tmp_path / "escaped.pdf").exists()
 
 
+def test_an_object_store_is_listed_afresh_every_time(monkeypatch):
+    """Another process's writes must show, so no listing is kept, not even one an earlier store left."""
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
+    fs = RemoteStore.from_uri("s3://bucket/runs", storage_options={"key": "k", "secret": "s"}).fs
+    fs.dircache["bucket/runs"] = [{"name": "bucket/runs/old", "type": "directory"}]
+    assert "bucket/runs" not in fs.dircache
+
+    kept = RemoteStore.from_uri("s3://bucket", storage_options={"key": "k2", "use_listings_cache": True}).fs
+    assert kept.dircache.use_listings_cache  # an operator's own storage option wins
+
+
 def test_remote_store_list_dirs(tmp_path):
     store = RemoteStore.from_uri(str(tmp_path / "store"))
     (tmp_path / "store" / "runs" / "run-a" / "documents").mkdir(parents=True)

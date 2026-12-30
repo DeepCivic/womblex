@@ -280,6 +280,20 @@ def _require_fsspec():  # type: ignore[no-untyped-def]
     return fsspec
 
 
+def _list_afresh(fs: object) -> None:
+    """Stop *fs* keeping directory listings.
+
+    An fsspec object-store backend keeps every listing for the life of the process, in one
+    instance per set of options. A store is written by several processes (workers, a dispatcher,
+    the service API), so a kept listing hides what the others have published since. Set on the
+    instance because not every backend's constructor takes the option.
+    """
+    cache = getattr(fs, "dircache", None)
+    if cache is not None and hasattr(cache, "use_listings_cache"):
+        cache.use_listings_cache = False
+        cache.clear()
+
+
 @dataclass
 class RemoteStore:
     """Thin fsspec wrapper rooted at a base URI.
@@ -316,6 +330,8 @@ class RemoteStore:
             else storage_options_from_env(uri, credentials=credentials, explicit=explicit)
         )
         fs, root = fsspec.core.url_to_fs(uri, **opts)
+        if "use_listings_cache" not in opts:
+            _list_afresh(fs)
         return cls(fs=fs, root=root.rstrip("/"))
 
     def sub(self, prefix: str) -> RemoteStore:
