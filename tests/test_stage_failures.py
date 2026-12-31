@@ -117,6 +117,7 @@ def test_a_partly_failed_unit_is_not_retried_and_survives_the_engines_pickling()
     pytest.importorskip("dbos")
     from womblex.cloud.workflows import _not_a_failure_to_retry
 
+    # nosemgrep: runwai-python-unsafe-pickle -- the bytes are this line's own; DBOS records errors this way
     partial = pickle.loads(pickle.dumps(StageDocumentsFailed("some failed", partial=True)))
     assert partial.partial and str(partial) == "some failed"
     assert not _not_a_failure_to_retry(partial)

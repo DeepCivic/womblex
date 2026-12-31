@@ -599,7 +599,8 @@ class RunBoard:
         """Every file the run's extraction and stage workflows published, key -> SHA-256.
 
         A finished workflow's digests come from its output; one that failed or
-        has not finished contributes the steps it completed. Read oldest first,
+        has not finished contributes the steps it completed, and what a partly
+        failed unit published. Read oldest first,
         so a key a later workflow rewrote (an in-place stage, a re-dispatched
         stage) carries the newest digest.
         """
@@ -619,7 +620,9 @@ class RunBoard:
                     undigested.append(s.workflow_id)
             else:
                 for step in self._client.list_workflow_steps(s.workflow_id):
-                    if step["error"] is None and _is_digest_map(output := step["output"]):
+                    # A unit some of whose documents failed published, and its error names what.
+                    output = step["output"] if step["error"] is None else getattr(step["error"], "published", None)
+                    if _is_digest_map(output):
                         digests.update(output)
                 # A step that stopped part-way may have published without returning.
                 undigested.append(s.workflow_id)

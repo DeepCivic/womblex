@@ -139,11 +139,13 @@ class StageDocumentsFailed(Exception):
     Raised by a stage body after its ``*_shards()`` call returns, so nothing is halted by it.
     ``partial`` says some documents were processed: their sidecars are published, and the unit
     is still a failed one, to be run again. Otherwise nothing is published for the unit.
+    ``published`` is what the runner then published, key -> SHA-256, for the run record.
     """
 
     def __init__(self, message: str, partial: bool = False):
         super().__init__(message)
         self.partial = partial
+        self.published: dict[str, str] = {}
 
 
 @dataclass

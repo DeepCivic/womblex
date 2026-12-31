@@ -431,6 +431,37 @@ def test_finalize_records_the_checksum_of_every_published_file(fleet):
     assert not any("file checksums" in gap for gap in record["partial"])
 
 
+def test_a_partly_failed_unit_records_the_checksum_of_what_it_published(fleet, monkeypatch):
+    """It overwrites an earlier attempt's file, whose digest would otherwise stand for the new bytes."""
+    import hashlib
+    from dataclasses import replace
+
+    from womblex.cloud.stage_contracts import STAGE_CONTRACTS, StageDocumentsFailed
+
+    store_root, ingest, _ = fleet
+    key = "runs/r1/documents/batch-0001.normalised_text.parquet"
+    contract = STAGE_CONTRACTS["normalise"]
+
+    def partly(shard_dir, config, ctx):
+        contract.run(shard_dir, config, ctx)
+        (shard_dir / Path(key).name).write_bytes(b"what succeeded")
+        raise StageDocumentsFailed("normalise: 1 document(s) failed", partial=True)
+
+    with RunBoard(None) as board:
+        board.enqueue("r1", [batch(ingest)])
+        board.enqueue_stages("r1", ["normalise"], "runs/r1/documents")
+        work(fleet, idle_timeout=2)
+        before = board.file_checksums("r1").checksums[key]
+        (store_root / "runs/r1/receipts/normalise/batch-0001.json").unlink()  # so the next dispatch runs it
+        monkeypatch.setitem(STAGE_CONTRACTS, "normalise", replace(contract, run=partly))
+        board.enqueue_stages("r1", ["normalise"], "runs/r1/documents", workflow={
+            "id": "wf", "digest": "sha256:feed", "preset": "recipe", "spec": {}, "config": {}})
+        work(fleet, idle_timeout=2)
+        result = board.file_checksums("r1")
+
+    assert result.checksums[key] == hashlib.sha256((store_root / key).read_bytes()).hexdigest() != before
+
+
 def test_the_coordinator_writes_the_run_manifest_as_finalize_does(fleet):
     """Requirement 2: a fleet run writes `<run>/manifest.parquet` when its stages finish, and
     `womblex finalize` still writes it on demand, with the same result."""

@@ -55,8 +55,9 @@ class CheckpointState:
     #: shard path, error, and the doc ids and paths left out of the processed
     #: sets so `--resume` re-extracts them. Empty in an older checkpoint.
     failed_batches: list[dict] = field(default_factory=list)
-    #: A downstream stage's finished batches: stem -> digest of the documents it held
-    #: (`store/stage_checkpoint.py`). Empty for extraction, which resumes by path.
+    #: A downstream stage's finished batches: stem -> digest of the documents it held, or an
+    #: empty string where some failed (`store/stage_checkpoint.py`). Empty for extraction,
+    #: which resumes by path.
     finished_batches: dict[str, str] = field(default_factory=dict)
     #: The ids a checkpoint older than ``finished_batches`` held, still honoured by its stage.
     legacy_ids: set[str] = field(default_factory=set)
