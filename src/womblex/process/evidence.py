@@ -21,7 +21,13 @@ from typing import Any
 from womblex.ingest.elements import BBox, Element
 from womblex.process.chunk_stage import _batch_bases, _load_elements
 from womblex.process.chunker import TableText, element_spans, reassemble_narrative, table_texts
-from womblex.process.text_overlay import MissingOverlayError, apply_overlay, load_overlay
+from womblex.process.text_overlay import (
+    MissingOverlayError,
+    apply_cell_overlay,
+    apply_overlay,
+    load_cell_overlay,
+    load_overlay,
+)
 from womblex.store.evidence import (
     CELL_LAYER,
     CHUNK,
@@ -45,15 +51,18 @@ def _bbox(b: BBox | None) -> dict[str, float] | None:
 class EvidenceIndex:
     """One document's anchors under one element-text layer.
 
-    ``elements`` must already carry the layer's text (``apply_overlay``).
+    ``elements`` must already carry the layer's text (``apply_overlay``). ``tables`` are the
+    layer's table markdowns where its cells differ from the elements' own (spellfix's repairs).
     """
 
-    def __init__(self, elements: list[Element], text_layer: str = "elements") -> None:
+    def __init__(
+        self, elements: list[Element], text_layer: str = "elements", tables: list[TableText] | None = None,
+    ) -> None:
         self.text_layer = text_layer
         self.narrative, _ = reassemble_narrative(elements)
         self._spans = element_spans(elements)
         self._by_order = {e.order: e for e in elements}
-        self._tables: list[TableText] = table_texts(elements)
+        self._tables: list[TableText] = table_texts(elements) if tables is None else tables
 
     def _located(
         self, level: str, elem: Element | None, *, sheet: str | None = None,
@@ -211,8 +220,9 @@ class EvidenceIndexes:
     """A batch's per-document indexes, built on demand.
 
     Elements load once; each ``(source_hash, layer)`` index is built when first
-    asked for, applying that layer's overlay. ``cell`` and ``table_markdown``
-    references read the verbatim layer — overlays only rewrite text kinds.
+    asked for, applying that layer's overlay. A ``cell`` reference reads the
+    verbatim cells. A ``table_markdown`` one reads the markdown the chunker and
+    enricher read under ``text_source``: repaired cells under spellfix, else verbatim.
     """
 
     def __init__(self, base_path: Path, text_source: str = "elements") -> None:
@@ -226,6 +236,7 @@ class EvidenceIndexes:
                 "located or checked beyond the chunk", base_path.stem)
             self._elements = {}
         self._overlays: dict[str, dict[tuple[str, int], str] | None] = {}
+        self._cells = load_cell_overlay(base_path, text_source)
         self._cache: dict[tuple[str, str], EvidenceIndex] = {}
 
     @property
@@ -235,7 +246,7 @@ class EvidenceIndexes:
     def get(self, source_hash: str, layer: str | None = None) -> EvidenceIndex | None:
         layer = layer or self.text_source
         if layer in (CELL_LAYER, TABLE_LAYER):
-            layer = "elements"
+            layer = self.text_source if layer == TABLE_LAYER and self._cells else "elements"
         key = (source_hash, layer)
         if key not in self._cache:
             elements = self._elements.get(source_hash)
@@ -245,8 +256,17 @@ class EvidenceIndexes:
                 self._overlays[layer] = load_overlay(self.base_path, layer, required=True)
             elems = [replace(e) for e in elements]
             apply_overlay(source_hash, elems, self._overlays[layer])
-            self._cache[key] = EvidenceIndex(elems, layer)
+            self._cache[key] = EvidenceIndex(elems, layer, self._repaired_tables(source_hash, elems, layer))
         return self._cache[key]
+
+
+    def _repaired_tables(self, source_hash: str, elems: list[Element], layer: str) -> list[TableText] | None:
+        """The table markdowns with *layer*'s repaired cells; ``None`` where they are the elements' own."""
+        if not self._cells or layer != self.text_source:
+            return None
+        copies = [replace(e, cells=[replace(c) for c in e.cells]) if e.cells else e for e in elems]
+        apply_cell_overlay(source_hash, copies, self._cells)
+        return table_texts(copies)
 
 
 #: Rows named in the warning; the counts are always complete.
@@ -365,6 +385,18 @@ def _lookup_in(indexes: EvidenceIndexes) -> IndexLookup:
     return lookup
 
 
+def _enriched_layer(base_path: Path) -> str:
+    """The text layer a batch was enriched under, which its table receipts' offsets index; a table
+    row names only ``table_markdown``. ``elements`` where there is no enrichment to say."""
+    from womblex.store.enrichment_output import read_enrichment_entities
+
+    try:
+        layers = read_enrichment_entities(base_path).column("text_layer").unique().to_pylist()
+    except FileNotFoundError:
+        return "elements"
+    return next((x for x in layers if x not in (None, TABLE_LAYER)), "elements")
+
+
 def verify_shards(shard_dir: Path) -> EvidenceReport:
     """Re-check every money, stat, entity-link and PII receipt in ``shard_dir`` against its source.
 
@@ -392,7 +424,7 @@ def verify_shards(shard_dir: Path) -> EvidenceReport:
                 rows = read(base).to_pylist()
             except FileNotFoundError:
                 continue
-            lookup = lookup or _lookup_in(EvidenceIndexes(base))
+            lookup = lookup or _lookup_in(EvidenceIndexes(base, _enriched_layer(base)))
             texts: dict[tuple[str, int], str] = {}
             if label == "pii_spans":
                 try:

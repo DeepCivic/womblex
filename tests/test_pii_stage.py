@@ -14,6 +14,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from tests._shard import build_shard, element
 from womblex.config import PIIConfig
 from womblex.pii.cleaner import PIICleaner
 from womblex.pii.pii_stage import pii_shards
@@ -184,6 +185,44 @@ class TestPiiShards:
         assert first.batches_written == 1
         second = pii_shards(d, PIIConfig(use_regex_backstop=False), checkpoint_mgr=ckpt)
         assert second.batches_written == 0  # all docs checkpointed → skipped
+
+
+class TestMentionsMustHoldTheirText:
+    """Masking by offsets that belong to another text would leave the name in the masked layer."""
+
+    def _run(self, d: Path, monkeypatch, chunk: str, *, source: str | None = None) -> dict:
+        _no_context_model(monkeypatch)
+        s = _NARRATIVE.index("Jane Doe")
+        entity = {**_entity_row(s, s + 8, "natural"), "mention_text": "Jane Doe", "text_layer": "elements"}
+        if source is not None:
+            build_shard(d, [element(0, "paragraph", text=source)])
+        _build_shard(d, chunk_rows=[_chunk_row(0, chunk, "narrative")], entity_rows=[entity])
+        pii_shards(d, PIIConfig(use_regex_backstop=False))
+        return read_clean_text(d).to_pylist()[0]
+
+    def test_a_chunk_shifted_from_its_source_is_not_masked_by_offset(self, tmp_path, monkeypatch):
+        shifted = "Re: x. " + _NARRATIVE
+        clean = self._run(tmp_path, monkeypatch, shifted, source=_NARRATIVE)
+        assert (clean["text"], clean["mask_status"]) == (shifted, "not_masked")
+
+    def test_the_mentions_text_is_checked_without_the_elements(self, tmp_path, monkeypatch):
+        shifted = "Re: x. " + _NARRATIVE
+        clean = self._run(tmp_path, monkeypatch, shifted)
+        assert (clean["text"], clean["mask_status"]) == (shifted, "not_masked")
+
+    def test_enrichment_of_another_text_is_not_applied_to_a_chunk_that_lines_up(self, tmp_path, monkeypatch):
+        rechunked = "Re: x. " + _NARRATIVE  # the chunk follows today's elements; the enrichment does not
+        clean = self._run(tmp_path, monkeypatch, rechunked, source=rechunked)
+        assert (clean["text"], clean["mask_status"]) == (rechunked, "not_masked")
+
+    def test_a_chunk_edited_after_the_name_is_masked_where_the_mention_holds(self, tmp_path, monkeypatch):
+        clean = self._run(tmp_path, monkeypatch, _NARRATIVE.replace("signed", "sig ned"), source=_NARRATIVE)
+        assert (clean["text"], clean["mask_status"]) == ("The officer <PERSON_1> sig ned the notice.", "masked")
+
+    def test_a_name_left_standing_in_an_edited_chunk_reads_not_masked(self, tmp_path, monkeypatch):
+        edited = _NARRATIVE + " Jane Doe left."
+        clean = self._run(tmp_path, monkeypatch, edited, source=_NARRATIVE)
+        assert (clean["text"], clean["mask_status"]) == (edited, "not_masked")
 
 
 class TestMaskStatus:

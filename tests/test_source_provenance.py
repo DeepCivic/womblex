@@ -225,6 +225,7 @@ class TestMaskingLeavesProvenanceAlone:
                     "source_hash": source_hash, "entity_id": "e1", "entity_label": "person",
                     "name": "Jane Doe", "entity_type": "natural", "role": "other",
                     "mention_start": 12, "mention_end": 20, "chunk_index": -1,
+                    "mention_text": "Jane Doe",
                 }],
                 schema=ENTITY_SCHEMA,
             ),

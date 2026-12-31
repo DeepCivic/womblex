@@ -32,7 +32,8 @@ def _table_mentions(base, mention: tuple[int, int] | None) -> None:
         if r["text_layer"] != "table_markdown":
             rows.append(r)
         elif mention is not None:
-            rows.append({**r, "mention_start": mention[0], "mention_end": mention[1]})
+            rows.append({**r, "mention_start": mention[0], "mention_end": mention[1],
+                         "mention_text": table_markdown(base)[mention[0]:mention[1]]})
     pq.write_table(pa.Table.from_pylist(rows, schema=ENTITY_SCHEMA),
                    str(enrichment_entities_path_for(base)))
 
@@ -117,3 +118,32 @@ def test_a_declared_text_layer_missing_from_the_batch_refuses_the_stage(tmp_path
     with pytest.raises(MissingOverlayError):
         link_shards(tmp_path, LinkingConfig(enabled=True, reference=reference),
                     text_source="normalised")
+
+
+def test_a_table_with_repaired_cells_is_masked_and_its_receipts_hold(tmp_path):
+    """Chunk and enrich read spellfix's repaired cells, so the evidence and the mask must too."""
+    from tests._shard import build_shard, cell, element
+    from womblex.config import ChunkingConfig, SpellfixConfig
+    from womblex.process.chunk_stage import chunk_shards
+    from womblex.process.evidence import verify_shards
+    from womblex.process.spellfix_stage import spellfix_shards
+    from womblex.store.pii_output import read_pii_spans
+
+    build_shard(
+        tmp_path,
+        [element(0, "paragraph", text="Contact Jane Doe.", extractor="native_text"),
+         element(1, "table", header_rows=[0], extractor="native_text")],
+        [cell(1, 0, 0, "Name"), cell(1, 1, 0, "John Citizen cer\ufffdfied it")],
+    )
+    spellfix_shards(tmp_path, SpellfixConfig(enabled=True))
+    enrich_shards(tmp_path, EnrichmentConfig(), client=_FakeClient(), token_counter=_FakeCounter(),
+                  text_source="spellfix")
+    chunk_shards(tmp_path, ChunkingConfig(), text_source="spellfix")
+
+    pii_shards(tmp_path, PIIConfig(use_regex_backstop=False), text_source="spellfix")
+
+    table = next(r for r in read_clean_text(tmp_path).to_pylist() if r["content_type"] == "table")
+    assert table["mask_status"] == "masked" and "certified" in table["text"]
+    span = next(r for r in read_pii_spans(tmp_path).to_pylist() if r["content_type"] == "table")
+    assert (span["anchor_level"], span["evidence_check"]) == ("span", "holds")
+    assert verify_shards(tmp_path).ok
