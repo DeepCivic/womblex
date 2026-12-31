@@ -18,7 +18,8 @@ Invariants:
   read as complete on a later run.
 - **Idempotent.** Completed bases skip on their published outputs, so re-running
   as more batches land processes only the new ones — the property ``finalize``
-  already has, extended to every stage.
+  already has, extended to every stage. A base some of whose documents failed
+  is marked incomplete (`unit_receipt`) and never skipped.
 
 Stage *ordering* is the caller's: this runs one stage, it does not sequence them.
 """
@@ -39,6 +40,7 @@ from womblex.cloud.stage_contracts import (
     MutationMode,
     RunContext,
     StageContract,
+    StageDocumentsFailed,
     StageScope,
 )
 from womblex.process.text_overlay import MissingOverlayError
@@ -141,9 +143,14 @@ def _key(shard_prefix: str, stem: str, suffix: str) -> str:
     return f"{shard_prefix}/{stem}{suffix}"
 
 
+def _label(unit: list[str]) -> str:
+    """The unit's name in its receipt: its base, or ``run`` for a run-wide one."""
+    return unit[0] if len(unit) == 1 else "run"
+
+
 def _skippable(
     contract: StageContract, config: WomblexConfig, shard_prefix: str,
-    unit: list[str], present: set[str], force: bool,
+    unit: list[str], present: set[str], force: bool, incomplete: frozenset[str] = frozenset(),
 ) -> bool:
     # Skip is only sound for sidecar producers whose inputs cannot change under their outputs;
     # layout's outputs are a subset of its inputs, so output-exists can never fire.
@@ -151,13 +158,14 @@ def _skippable(
         not force
         and contract.mutation is MutationMode.SIDECAR
         and contract.skip_if_output_present
+        and _label(unit) not in incomplete
         and _outputs_present(contract, config, shard_prefix, unit, present)
     )
 
 
 def _strict_input_gaps(
     contract: StageContract, config: WomblexConfig, shard_prefix: str,
-    units: list[list[str]], present: set[str], force: bool,
+    units: list[list[str]], present: set[str], force: bool, incomplete: frozenset[str] = frozenset(),
 ) -> list[tuple[str, InputContractError]]:
     """Every unit that would be refused for a missing strict input, checked up front.
 
@@ -166,7 +174,7 @@ def _strict_input_gaps(
     """
     gaps: list[tuple[str, InputContractError]] = []
     for unit in units:
-        if _skippable(contract, config, shard_prefix, unit, present, force):
+        if _skippable(contract, config, shard_prefix, unit, present, force, incomplete):
             continue
         try:
             _resolve_inputs(contract, config, shard_prefix, unit, present)
@@ -330,9 +338,10 @@ def _run_unit(
     """Stage in, run the unchanged ``*_shards()``, publish. Returns key -> SHA-256 published.
 
     A sidecar unit leaves a receipt of what it ran from and published (`unit_receipt`), naming the
-    stage workflow *by* that ran it.
+    stage workflow *by* that ran it. Where some documents failed, what was made is published, marked
+    incomplete, and `StageDocumentsFailed` raised; where none succeeded, nothing is published.
     """
-    from womblex.cloud.unit_receipt import input_fingerprints, write_receipt
+    from womblex.cloud.unit_receipt import clear_incomplete, input_fingerprints, mark_incomplete, write_receipt
 
     with tempfile.TemporaryDirectory(prefix="womblex-stage-") as tmp:
         documents = Path(tmp) / "documents"
@@ -340,10 +349,17 @@ def _run_unit(
         store.download_to_dir(input_keys, documents)
         if contract.needs_sources:
             ctx = replace(ctx, source_fetcher=_source_fetcher(ingest, Path(tmp) / "sources"))
-        contract.run(documents, config, ctx)
+        try:
+            contract.run(documents, config, ctx)
+        except StageDocumentsFailed as e:
+            if e.partial:
+                mark_incomplete(store, shard_prefix, contract.name, stems, str(e))
+                _publish(contract, config, store, shard_prefix, stems, documents)
+            raise
         published = _publish(contract, config, store, shard_prefix, stems, documents)
         if contract.mutation is MutationMode.SIDECAR:
             write_receipt(contract, config, store, shard_prefix, stems, prints, list(published), by)
+            clear_incomplete(store, shard_prefix, contract.name, stems)
         return published
 
 
@@ -475,6 +491,8 @@ def run_stage_remote(
     ``ingest`` is where a source-document stage reads the documents from (the
     store itself when ``None``, as the worker does); other stages ignore it.
     """
+    from womblex.cloud.unit_receipt import incomplete_units
+
     ctx = ctx or RunContext()
     summary = StageRunSummary(stage=contract.name)
 
@@ -506,7 +524,8 @@ def run_stage_remote(
                 contract, store, checkpoint_prefix, checkpoint_dataset, ckpt_dir)
             stack.callback(_stage_checkpoint_out, store, checkpoint_prefix, ctx.checkpoint_mgr)
 
-        refused = _strict_input_gaps(contract, config, shard_prefix, units, present, force)
+        incomplete = incomplete_units(store, shard_prefix, contract.name)
+        refused = _strict_input_gaps(contract, config, shard_prefix, units, present, force, incomplete)
         if refused:
             for label, err in refused:
                 logger.error("%s: %s refused: %s", contract.name, label, err)
@@ -520,7 +539,7 @@ def run_stage_remote(
         for unit in units:
             label = unit[0] if len(unit) == 1 else f"{len(unit)} base(s)"
             try:
-                if _skippable(contract, config, shard_prefix, unit, present, force):
+                if _skippable(contract, config, shard_prefix, unit, present, force, incomplete):
                     logger.info("%s: %s already complete — skipping", contract.name, label)
                     summary.skipped += 1
                     continue
@@ -545,6 +564,9 @@ def run_stage_remote(
             except InputContractError as e:
                 # Actionable, not a crash — no traceback.
                 logger.error("%s: %s refused: %s", contract.name, label, e)
+                summary.failed += 1
+            except StageDocumentsFailed as e:  # the stage logged each document
+                logger.error("%s: %s failed: %s", contract.name, label, e)
                 summary.failed += 1
             except Exception:  # one bad base must not stop the run
                 logger.exception("%s: %s failed", contract.name, label)
@@ -590,6 +612,11 @@ def run_stage_local(
         # Actionable, not a crash — no traceback.
         logger.error("%s: refused: %s", contract.name, e)
         summary.failed = 1
+        summary.error = str(e)
+        return summary
+    except StageDocumentsFailed as e:
+        logger.error("%s: failed: %s", contract.name, e)
+        summary.bases = summary.failed = 1
         summary.error = str(e)
         return summary
     summary.processed = 1

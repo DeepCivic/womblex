@@ -38,7 +38,7 @@ from dbos import error as dbos_error
 from womblex.batch import process_batch
 from womblex.cloud import dbos_app, run_events
 from womblex.cloud.finalize import NoShardManifests, finalize_from_board
-from womblex.cloud.stage_contracts import PRODUCER_OF, STAGE_CONTRACTS
+from womblex.cloud.stage_contracts import PRODUCER_OF, STAGE_CONTRACTS, StageDocumentsFailed
 from womblex.cloud.stage_runner import (
     InputContractError,
     NotReady,
@@ -122,7 +122,12 @@ def _context() -> WorkerContext:
 
 
 def _not_a_failure_to_retry(e: BaseException) -> bool:
-    """A missing input is a wiring fact, not a transient fault: retrying cannot fix it."""
+    """A missing input is a wiring fact, not a transient fault: retrying cannot fix it.
+
+    A unit that published what it could is not retried either: another try pays again for the
+    documents that succeeded. Its failure is on the board, and `retry-stage` runs it again."""
+    if isinstance(e, StageDocumentsFailed) and e.partial:
+        return False
     return not isinstance(e, NotReady | StageNotReady | InputContractError | NoShardManifests)
 
 

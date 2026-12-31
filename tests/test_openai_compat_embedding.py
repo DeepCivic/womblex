@@ -83,7 +83,7 @@ def test_a_chunk_the_server_rejects_is_that_batchs_error_and_the_stage_goes_on(s
     with pytest.raises(httpx.HTTPStatusError):
         _provider(server).embed(["too long"])
     result = embed_stage.embed_shards(shard_with_chunks, EmbeddingConfig(), client=None)
-    assert result.batches_written == 1 and result.chunks_embedded == 0  # the batch is recorded as failed, not retried here
+    assert (result.batches_written, result.chunks_embedded, result.batches_failed) == (0, 0, 1)  # failed, not retried here
 
 
 def test_the_server_returning_the_wrong_number_of_vectors_is_an_error() -> None:

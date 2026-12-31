@@ -133,6 +133,19 @@ def _chunk_models(config: WomblexConfig) -> tuple[str, ...]:
     return (model,) if model else ()
 
 
+class StageDocumentsFailed(Exception):
+    """A stage ran and could not process some of what it was given (an API outage, say).
+
+    Raised by a stage body after its ``*_shards()`` call returns, so nothing is halted by it.
+    ``partial`` says some documents were processed: their sidecars are published, and the unit
+    is still a failed one, to be run again. Otherwise nothing is published for the unit.
+    """
+
+    def __init__(self, message: str, partial: bool = False):
+        super().__init__(message)
+        self.partial = partial
+
+
 @dataclass
 class RunContext:
     """Runtime dependencies the runner constructs once, before any base."""
@@ -198,12 +211,18 @@ def _overlay_input(text_source: str) -> tuple[ConditionalInput, ...]:
     suffix = _OVERLAY_SUFFIX.get(text_source)
     if suffix is None:  # "elements" — verbatim, no overlay
         return ()
-    return (
+    overlay = (
         ConditionalInput(
             suffix,
             strict=True,
             reason=f"processing.text_source={text_source!r}",
         ),
+    )
+    if suffix != SPELLFIX_TEXT_SUFFIX:
+        return overlay
+    # Not strict: a batch repaired before cells were covered has no cell overlay.
+    return overlay + (
+        ConditionalInput(SPELLFIX_CELLS_SUFFIX, strict=False, reason="spellfix's repaired table cells"),
     )
 
 
@@ -379,11 +398,13 @@ def _run_spellfix(shard_dir: Path, config: WomblexConfig, ctx: RunContext) -> No
 def _run_chunk(shard_dir: Path, config: WomblexConfig, ctx: RunContext) -> None:
     from womblex.process.chunk_stage import chunk_shards
 
-    chunk_shards(
+    result = chunk_shards(
         shard_dir, effective_chunking(config),
         text_source=config.processing.text_source,
         checkpoint_mgr=ctx.checkpoint_mgr,
     )
+    if result.unavailable:
+        raise StageDocumentsFailed(f"chunk: nothing was chunked, {result.unavailable}")
 
 
 def _run_money(shard_dir: Path, config: WomblexConfig, ctx: RunContext) -> None:
@@ -409,20 +430,27 @@ def _run_stats(shard_dir: Path, config: WomblexConfig, ctx: RunContext) -> None:
 def _run_enrich(shard_dir: Path, config: WomblexConfig, ctx: RunContext) -> None:
     from womblex.analyse.enrich_stage import enrich_shards
 
-    enrich_shards(
+    result = enrich_shards(
         shard_dir, config.enrichment,
         client=ctx.client,
         text_source=config.processing.text_source,
         persist_document=_persist_document(config),
         checkpoint_mgr=ctx.checkpoint_mgr,
     )
+    if result.docs_failed:
+        raise StageDocumentsFailed(
+            f"enrich: {result.docs_failed} document(s) not enriched, or not in full (the log names each)",
+            partial=not result.batches_failed,
+        )
 
 
 def _run_embed(shard_dir: Path, config: WomblexConfig, ctx: RunContext) -> None:
     from womblex.analyse.embed_stage import embed_shards
 
-    embed_shards(shard_dir, config.embedding, client=ctx.client,
-                 checkpoint_mgr=ctx.checkpoint_mgr)
+    result = embed_shards(shard_dir, config.embedding, client=ctx.client,
+                          checkpoint_mgr=ctx.checkpoint_mgr)
+    if result.batches_failed:
+        raise StageDocumentsFailed(f"embed: {result.batches_failed} batch(es) not embedded (the log names each)")
 
 
 def _run_link(shard_dir: Path, config: WomblexConfig, ctx: RunContext) -> None:
@@ -545,7 +573,7 @@ STAGE_CONTRACTS: dict[str, StageContract] = {
         name="enrich",
         scope=StageScope.PER_BATCH,
         mutation=MutationMode.SIDECAR,
-        required_inputs=(ELEMENTS_SUFFIX, MANIFEST_SUFFIX),
+        required_inputs=_ELEMENT_INPUTS,
         conditional_inputs=_enrich_conditional,
         outputs=_enrich_outputs,
         run=_run_enrich,
@@ -649,5 +677,6 @@ __all__ = [
     "MutationMode",
     "RunContext",
     "StageContract",
+    "StageDocumentsFailed",
     "StageScope",
 ]

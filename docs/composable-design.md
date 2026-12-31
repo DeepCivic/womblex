@@ -55,7 +55,7 @@ pii (post_enrich.)   run_pii_cleaning       chunks + enrichment        chunk tex
 | `layout` | `.elements`, `._manifest` (plus the source documents) | `.layout_regions` (its fingerprint decides the skip) | `.layout_regions`, replaced in place |
 | `normalise` | `.elements`, `.table_cells`, `._manifest` | — | `.normalised_text` |
 | `spellfix` | `.elements`, `.table_cells`, `._manifest` | `.normalised_text` (chains on it when present) | `.spellfix_text`, `.spellfix_corrections`, `.spellfix_cells` |
-| `enrich` | `.elements`, `._manifest` | `text_source` overlay (strict); `.chunks` (adds mention→chunk edges) | `.enrichment_entities`, `.enrichment_meta`, `.graph_edges` (+ `.enrichment_doc` when `persist_document` or `chunking_model`) |
+| `enrich` | `.elements`, `.table_cells`, `._manifest` | `text_source` overlay (strict); `.chunks` (adds mention→chunk edges) | `.enrichment_entities`, `.enrichment_meta`, `.graph_edges` (+ `.enrichment_doc` when `persist_document` or `chunking_model`) |
 | `chunk` | `.elements`, `.table_cells`, `._manifest` | `text_source` overlay (strict); `.enrichment_doc` when `chunking_model` is set | `.chunks` |
 | `graph-refresh` | `.enrichment_entities`, `.chunks`, `._manifest` | — | `.graph_links` |
 | `embed` | `.chunks`, `._manifest` | — | `.embeddings` |
@@ -63,6 +63,8 @@ pii (post_enrich.)   run_pii_cleaning       chunks + enrichment        chunk tex
 | `link` | `.enrichment_entities`, `._manifest` | — | `.entity_links` |
 | `pii` | `.chunks`, `._manifest` | `.enrichment_entities` (the primary candidate source) | `.pii_spans` (+ `.clean_text` when `write_clean_text`) |
 | `quality` | `.chunks` | — | `.chunk_quality` (run-scoped: every base in one pass) |
+
+Under `text_source: spellfix` the overlay is `.spellfix_text` (strict) with `.spellfix_cells` beside it (absent on a batch repaired before cells were covered).
 
 Every suffix is `*<suffix>.parquet`. `manifest` is not a stage: `womblex finalize` (object store) and the end of `womblex run` (local) consolidate the `._manifest` shards.
 

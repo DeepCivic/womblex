@@ -5,7 +5,8 @@ Consumes ``*.chunks.parquet`` (written by the chunk stage) and writes a
 back on ``(source_hash, chunk_index, content_type)``. Chunks are the right
 granularity for retrieval. Mirrors :mod:`womblex.analyse.enrich_stage`:
 per-stage ``CheckpointManager``, skip-existing on resume, and batch-level
-failure isolation (a failed batch is left unprocessed so resume retries it).
+failure isolation (a failed batch writes no sidecar and is left unprocessed, so
+resume retries it, and is counted in ``EmbedStageResult.batches_failed``).
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ logger = logging.getLogger(__name__)
 class EmbedStageResult:
     batches_written: int
     chunks_embedded: int
+    batches_failed: int = 0
 
 
 def embed_shards(
@@ -54,6 +56,7 @@ def embed_shards(
     per_request = provider.limits.max_texts_per_request
     batches_written = 0
     chunks_embedded = 0
+    batches_failed = 0
 
     role = role_of(embedding_config.task)
     for base in bases:
@@ -63,7 +66,6 @@ def embed_shards(
 
         chunk_rows = _chunk_rows(base)
         rows: list[dict] = []
-        errored = False
         if chunk_rows:
             texts = [r["text"] for r in chunk_rows]
             try:
@@ -71,27 +73,26 @@ def embed_shards(
                     v for i in range(0, len(texts), per_request)
                     for v in embed_with_role(provider, texts[i : i + per_request], role)
                 ]
-            except Exception as e:  # transient — leave batch for retry
-                logger.error("embed_shards: embedding failed for %s: %s", base.stem, e)
-                errored = True
-                vectors = []
-            if not errored:
-                for r, vec in zip(chunk_rows, vectors):
-                    rows.append({
-                        "source_hash": r["source_hash"],
-                        "chunk_index": r["chunk_index"],
-                        "content_type": r["content_type"],
-                        "model": getattr(provider, "vendor_model", embedding_config.model),
-                        "task": embedding_config.task or "",
-                        "dim": len(vec),
-                        "vector": list(vec),
-                    })
+            except Exception as e:  # leave the batch for retry; an empty sidecar would read as done
+                logger.error("embed_shards: embedding failed for %s, no sidecar written: %s", base.stem, e)
+                batches_failed += 1
+                continue
+            for r, vec in zip(chunk_rows, vectors):
+                rows.append({
+                    "source_hash": r["source_hash"],
+                    "chunk_index": r["chunk_index"],
+                    "content_type": r["content_type"],
+                    "model": getattr(provider, "vendor_model", embedding_config.model),
+                    "task": embedding_config.task or "",
+                    "dim": len(vec),
+                    "vector": list(vec),
+                })
 
         write_embeddings(rows, base)
         batches_written += 1
         chunks_embedded += len(rows)
 
-        if checkpoint_mgr is not None and not errored:
+        if checkpoint_mgr is not None:
             doc_ids = _doc_ids(base)
             if doc_ids:
                 checkpoint_mgr.update(
@@ -103,7 +104,9 @@ def embed_shards(
 
         logger.info("embed_shards: %s embedded %d chunks", base.stem, len(rows))
 
-    return EmbedStageResult(batches_written=batches_written, chunks_embedded=chunks_embedded)
+    return EmbedStageResult(
+        batches_written=batches_written, chunks_embedded=chunks_embedded, batches_failed=batches_failed,
+    )
 
 
 @dataclass
