@@ -54,4 +54,18 @@ def add_versions(table: pa.Table) -> pa.Table:
             .append_column("is_current", pa.array(is_current, pa.bool_())))
 
 
-__all__ = ["VERSION_COLUMNS", "add_versions"]
+def drop_retried_failures(table: pa.Table) -> pa.Table:
+    """*table* (from `add_versions`) less each failed row a later row of the same file answers.
+
+    `womblex run --resume` tries a failed document again in a new batch, and the run manifest holds one
+    row per document: the last attempt's. The first failure stays on its own per-batch manifest.
+    """
+    superseded = [
+        status == "error" and not current and not replaced
+        for status, current, replaced in zip(*(table.column(c).to_pylist() for c in (
+            "status", "is_current", "replaced_by")))
+    ]
+    return table.filter(pa.array([not s for s in superseded], pa.bool_())) if any(superseded) else table
+
+
+__all__ = ["VERSION_COLUMNS", "add_versions", "drop_retried_failures"]

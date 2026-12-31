@@ -15,7 +15,7 @@ import argparse
 import logging
 from pathlib import Path
 
-from womblex.cli._shared import Command
+from womblex.cli._shared import Command, report_failed
 
 logger = logging.getLogger("womblex")
 
@@ -128,11 +128,7 @@ def cmd_enrich(args: argparse.Namespace) -> int:
         "Done: %d batches written, %d docs enriched, %d entities",
         result.batches_written, result.docs_enriched, result.total_entities,
     )
-    if result.docs_failed:
-        logger.error("%d document(s) were not enriched, or not in full; run the command again to retry them",
-                     result.docs_failed)
-        return 1
-    return 0
+    return report_failed("enrich", result)
 
 
 # --- link --------------------------------------------------------------------
@@ -218,7 +214,7 @@ def cmd_link(args: argparse.Namespace) -> int:
         "Done: %d batches written, %d docs linked, %d/%d link rows matched",
         result.batches_written, result.docs_linked, result.matched_links, result.total_links,
     )
-    return 0
+    return report_failed("link", result)
 
 
 # --- graph-refresh -----------------------------------------------------------

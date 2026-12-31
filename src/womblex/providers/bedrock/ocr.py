@@ -23,6 +23,7 @@ import os
 import numpy as np
 
 from womblex.ingest.interfaces.protocols import OCRPageResult
+from womblex.providers._failures import failure_reason
 from womblex.providers._images import img_to_png_bytes
 
 logger = logging.getLogger(__name__)
@@ -153,13 +154,18 @@ class MistralOCRReader:
             )
         except Exception as exc:
             logger.warning("Mistral OCR (Bedrock) request failed: %s", exc)
-            return OCRPageResult(reading_order_native=True, confidence=0.0)
+            return OCRPageResult(
+                reading_order_native=True, confidence=0.0,
+                error=f"the OCR request failed ({failure_reason(exc)})",
+            )
 
         try:
             text = self._extract_text(response)
         except (KeyError, TypeError, AttributeError) as exc:
             logger.warning("Mistral OCR (Bedrock) malformed response: %s", exc)
-            return OCRPageResult(reading_order_native=True, confidence=0.0)
+            return OCRPageResult(
+                reading_order_native=True, confidence=0.0, error="the OCR response was malformed",
+            )
 
         # VLMs don't emit per-token confidence; treat a non-empty response
         # as high-confidence at the page level. Empty output → 0.
@@ -169,13 +175,23 @@ class MistralOCRReader:
             markdown=text,
             reading_order_native=True,
             confidence=confidence,
+            error=self._cut_short(response),
         )
+
+    def _cut_short(self, response: dict) -> str | None:
+        """Why the model stopped before the end of the page, or ``None`` when it finished."""
+        stop = response.get("stopReason")
+        if stop in (None, "end_turn", "stop_sequence"):
+            return None
+        limit = f" at maxTokens={self.max_tokens}" if stop == "max_tokens" else ""
+        logger.warning("Mistral OCR (Bedrock) stopped early: %s%s", stop, limit)
+        return f"the OCR output was cut short ({stop}{limit})"
 
     def ping(self) -> None:
         """One-token text request: credentials, region and model access, or raise.
 
-        The pre-run model check calls this; ``read_page`` swallows request
-        errors so a single bad page does not stop a batch.
+        The pre-run model check calls this; ``read_page`` records a
+        request's failure on its result, so a single bad page does not stop a batch.
         """
         self._ensure_client()
         assert self._client is not None

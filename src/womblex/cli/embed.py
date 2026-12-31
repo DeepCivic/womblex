@@ -12,7 +12,7 @@ import argparse
 import logging
 from pathlib import Path
 
-from womblex.cli._shared import Command
+from womblex.cli._shared import Command, report_failed
 
 logger = logging.getLogger("womblex")
 
@@ -40,8 +40,10 @@ def cmd_embed(args: argparse.Namespace) -> int:
     """Embed a shard directory's chunks through the configured embedding provider."""
     from womblex.analyse.embed_stage import embed_shards
     from womblex.config import EmbeddingConfig, load_config
+    from womblex.process.chunk_stage import _batch_bases
     from womblex.store.checkpoint import CheckpointManager
     from womblex.store.embed_output import EMBEDDINGS_SUFFIX
+    from womblex.store.embed_partial import EmbedPartials
     from womblex.store.shard_audit import reconcile_stage_checkpoint_with_shards
     from womblex.utils.deployment_choice import deployment_of
     from womblex.utils.deployment_registry import client_for
@@ -84,6 +86,8 @@ def cmd_embed(args: argparse.Namespace) -> int:
     ckpt = CheckpointManager(checkpoint_root, f"{args.dataset}_embed")
     if args.no_resume:
         ckpt.clear()
+        for base in _batch_bases(shard_dir):
+            EmbedPartials.local(shard_dir).clear(base.stem)
     else:
         ckpt.load()
         if not args.no_verify_resume:
@@ -98,10 +102,7 @@ def cmd_embed(args: argparse.Namespace) -> int:
     result = embed_shards(shard_dir, embedding_config, client=client, checkpoint_mgr=ckpt)
     logger.info("Done: %d batches written, %d chunks embedded",
                 result.batches_written, result.chunks_embedded)
-    if result.batches_failed:
-        logger.error("%d batch(es) were not embedded; run the command again to retry them", result.batches_failed)
-        return 1
-    return 0
+    return report_failed("embed", result)
 
 
 COMMANDS = [

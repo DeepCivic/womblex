@@ -44,6 +44,7 @@ from womblex.cloud.stage_contracts import (
     StageScope,
 )
 from womblex.process.text_overlay import MissingOverlayError
+from womblex.store.embed_partial import EmbedPartials
 from womblex.utils.checksum import sha256_file
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -349,6 +350,8 @@ def _run_unit(
         store.download_to_dir(input_keys, documents)
         if contract.needs_sources:
             ctx = replace(ctx, source_fetcher=_source_fetcher(ingest, Path(tmp) / "sources"))
+        if contract.keeps_partials:
+            ctx = replace(ctx, partials=EmbedPartials(store, shard_prefix))
         try:
             contract.run(documents, config, ctx)
         except StageDocumentsFailed as e:
@@ -360,6 +363,9 @@ def _run_unit(
         if contract.mutation is MutationMode.SIDECAR:
             write_receipt(contract, config, store, shard_prefix, stems, prints, list(published), by)
             clear_incomplete(store, shard_prefix, contract.name, stems)
+        if ctx.partials is not None:
+            for stem in stems:
+                ctx.partials.clear(stem)
         return published
 
 

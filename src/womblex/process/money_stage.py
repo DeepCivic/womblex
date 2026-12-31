@@ -69,6 +69,8 @@ class MoneyStageResult:
     spans_written: int
     columns_classified: int
     money_columns: int
+    docs_failed: int = 0
+    batches_failed: int = 0  # batches whose every document failed: no sidecar written
 
 
 # ---------------------------------------------------------------------------
@@ -111,13 +113,19 @@ def money_shards(
     )
 
     batches_written = spans_written = columns_classified = money_columns = 0
+    docs_failed = batches_failed = 0
 
     for base in bases:
         if batch_done(base, checkpoint_mgr, money_spans_path_for(base)):
             logger.info("money_shards: skipping %s (all docs checkpointed)", base.stem)
             continue
 
-        span_rows, column_rows = _annotate_batch(base, config, opts, col_opts, layer)
+        span_rows, column_rows, errored, none_read = _annotate_batch(base, config, opts, col_opts, layer)
+        docs_failed += len(errored)
+        if none_read:  # empty sidecars would read as annotated, with nothing found
+            logger.error("money_shards: every document of %s failed; no sidecar written", base.stem)
+            batches_failed += 1
+            continue
 
         write_money_spans(span_rows, base)
         write_money_columns(column_rows, base)
@@ -126,7 +134,7 @@ def money_shards(
         columns_classified += len(column_rows)
         money_columns += sum(1 for r in column_rows if r["verdict"] == "money")
 
-        record_batch(base, checkpoint_mgr)
+        record_batch(base, checkpoint_mgr, errored=errored)
 
         logger.info(
             "money_shards: %s wrote %d spans over %d columns",
@@ -138,19 +146,22 @@ def money_shards(
         spans_written=spans_written,
         columns_classified=columns_classified,
         money_columns=money_columns,
+        docs_failed=docs_failed,
+        batches_failed=batches_failed,
     )
 
 
 def _annotate_batch(
     base_path: Path, config: MoneyConfig, opts: MoneyOptions,
     col_opts: ColumnOptions, text_source: str,
-) -> tuple[list[dict], list[dict]]:
-    """Return ``(span_rows, column_rows)`` for one batch."""
+) -> tuple[list[dict], list[dict], set[str], bool]:
+    """``(span_rows, column_rows, failed source hashes, whether every document failed)`` for one batch."""
     elements_by_hash = _load_elements(base_path)
     overrides = load_overlay(base_path, text_source, required=True)
 
     span_rows: list[dict] = []
     column_rows: list[dict] = []
+    errored: set[str] = set()
     indexes: dict[str, EvidenceIndex] = {}
     for source_hash, elements in elements_by_hash.items():
         apply_overlay(source_hash, elements, overrides)
@@ -166,12 +177,13 @@ def _annotate_batch(
                 span_rows.extend(s)
                 column_rows.extend(c)
         except Exception as e:  # one document must not stop the batch
-            logger.warning("money_shards: %s failed (%s)", source_hash, e)
+            logger.error("money_shards: %s failed (%s)", source_hash, e)
+            errored.add(source_hash)
     stamp_evidence(
         span_rows, lambda h, _layer: indexes.get(h), text_key="text",
         label="money_spans", base=base_path,
     )
-    return span_rows, column_rows
+    return span_rows, column_rows, errored, bool(errored) and errored == elements_by_hash.keys()
 
 
 # ---------------------------------------------------------------------------

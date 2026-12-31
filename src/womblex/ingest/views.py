@@ -140,6 +140,17 @@ class ExtractionMetadata:
 _ZERO_POS = Position(x=0.0, y=0.0, width=0.0, height=0.0)
 
 
+def _ranges(numbers: list[int]) -> str:
+    """Sorted *numbers* as ``0-2, 5``."""
+    runs: list[list[int]] = []
+    for n in numbers:
+        if runs and n == runs[-1][1] + 1:
+            runs[-1][1] = n
+        else:
+            runs.append([n, n])
+    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in runs)
+
+
 @dataclass
 class ExtractionResult:
     """Result of text extraction from a document.
@@ -165,6 +176,32 @@ class ExtractionResult:
     document_id: str | None = None
     redaction_report: RedactionReport | None = None
     layout: LayoutOutcome | None = None
+    #: Page number -> why it was not read, or not in full.
+    page_errors: dict[int, str] = field(default_factory=dict)
+
+    @property
+    def status(self) -> str:
+        """The manifest's ``status``: ``error`` (nothing was read), ``partial`` (some pages were
+        not read in full, the rest are here) or ``completed``."""
+        return "error" if self.error else "partial" if self.page_errors else "completed"
+
+    @property
+    def problem(self) -> str | None:
+        """The manifest's ``error``: what failed, naming the pages; ``None`` when nothing did."""
+        if self.error or not self.page_errors:
+            return self.error
+        reasons = list(dict.fromkeys(self.page_errors.values()))
+        more = f"; and {len(reasons) - 3} other reason(s)" if len(reasons) > 3 else ""
+        return (
+            f"{len(self.page_errors)} of {self.page_count} page(s) not read in full "
+            f"(page {_ranges(sorted(self.page_errors))}, counted from 0): " + "; ".join(reasons[:3]) + more
+        )
+
+    def settle_page_errors(self) -> None:
+        """A document of which nothing was read is a failed one: it carries the error and no elements."""
+        if self.page_errors and all(e.kind in ("page_break", "image") for e in self.elements):
+            self.error = self.problem
+            self.elements = []
 
     @property
     def full_text(self) -> str:

@@ -64,7 +64,7 @@ from womblex.store.output import (
     read_table_cells,
     write_chunks,
 )
-from womblex.store.stage_checkpoint import batch_done, record_batch
+from womblex.store.stage_checkpoint import batch_done, manifest_readable, record_batch
 from womblex.utils.availability import isaacus_available, tokenizer_available
 
 logger = logging.getLogger(__name__)
@@ -80,6 +80,7 @@ class ChunkStageResult:
     batches_written: int
     docs_chunked: int
     total_chunks: int
+    batches_failed: int = 0  # batches whose manifest could not be read: no sidecar written
     unavailable: str = ""  # why nothing was chunked: AI chunking or the tokeniser is not usable here
 
 
@@ -128,7 +129,7 @@ def chunk_shards(
                 "chunking.chunking_model to chunk offline with the local "
                 "tokeniser.", chunking_config.chunking_model, shard_dir,
             )
-            return ChunkStageResult(0, 0, 0, "Isaacus is not available for AI chunking")
+            return ChunkStageResult(0, 0, 0, unavailable="Isaacus is not available for AI chunking")
     elif not tokenizer_available(tokenizer):
         logger.warning(
             "chunk_shards: chunk-size tokeniser %r is not resolvable locally "
@@ -138,7 +139,7 @@ def chunk_shards(
             "tokenizer must be bundled to keep chunking offline.",
             chunking_config.tokenizer, shard_dir,
         )
-        return ChunkStageResult(0, 0, 0, "the chunk-size tokeniser is not resolvable locally")
+        return ChunkStageResult(0, 0, 0, unavailable="the chunk-size tokeniser is not resolvable locally")
 
     chunker = create_chunker(
         tokenizer=tokenizer,
@@ -154,12 +155,17 @@ def chunk_shards(
     batches_written = 0
     docs_chunked = 0
     total_chunks = 0
+    batches_failed = 0
 
     for base in bases:
         if batch_done(base, checkpoint_mgr, chunks_path_for(base)):
             logger.info("chunk_shards: skipping %s (all docs checkpointed)", base.stem)
             continue
 
+        if not manifest_readable(base):  # an empty sidecar would read as chunked, with nothing to chunk
+            logger.error("chunk_shards: %s not chunked, no sidecar written", base.stem)
+            batches_failed += 1
+            continue
         inputs, doc_ids_by_hash = _build_inputs_for_batch(
             base, chunking_config.chunk_tables, text_source,
         )
@@ -212,6 +218,7 @@ def chunk_shards(
         batches_written=batches_written,
         docs_chunked=docs_chunked,
         total_chunks=total_chunks,
+        batches_failed=batches_failed,
     )
 
 
@@ -236,6 +243,17 @@ def _batch_bases(shard_dir: Path) -> list[Path]:
     return bases
 
 
+def chunked_bases(bases: list[Path], stage: str) -> list[Path]:
+    """*bases* less those `chunk` failed for, warned about; refused when none was chunked."""
+    chunked = [b for b in bases if chunks_path_for(b).exists()]
+    if not chunked:
+        raise FileNotFoundError(f"no *{CHUNKS_SUFFIX} in {bases[0].parent}; run the chunk stage first")
+    if missing := [b.stem for b in bases if b not in chunked]:
+        logger.warning("%s: %d batch(es) have no chunks and are passed over, run the chunk stage again: %s",
+                       stage, len(missing), ", ".join(missing))
+    return chunked
+
+
 # ---------------------------------------------------------------------------
 # Per-batch input construction
 # ---------------------------------------------------------------------------
@@ -255,11 +273,7 @@ def _build_inputs_for_batch(
     overlay (normalise / spellfix) is applied before reassembly, so chunks
     inherit the cleaned/repaired text.
     """
-    try:
-        manifest = read_manifest(base_path)
-    except Exception:
-        # No manifest → no doc_id mapping; treat as nothing-to-chunk.
-        return [], {}
+    manifest = read_manifest(base_path)
     src_to_doc = dict(zip(
         manifest.column("source_hash").to_pylist(),
         manifest.column("doc_id").to_pylist(),
@@ -414,6 +428,8 @@ def plan_ai_chunking(shard_dir: Path, config: WomblexConfig) -> AIChunkingPlan:
     plan = AIChunkingPlan()
 
     for base in bases:
+        if not manifest_readable(base):  # the stage would send nothing for it
+            continue
         inputs, _ = _build_inputs_for_batch(base, False, text_source)
         overrides = _load_narrative_overrides(base, text_source) or {}
         calls, reused = _enricher_calls(inputs, overrides, sizer, chunking.overlap)

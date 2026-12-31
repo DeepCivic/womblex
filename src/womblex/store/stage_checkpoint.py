@@ -33,6 +33,16 @@ def batch_docs(base_path: Path) -> list[tuple[str, str]]:
     return list(zip(table.column("source_hash").to_pylist(), table.column("doc_id").to_pylist()))
 
 
+def manifest_readable(base_path: Path) -> bool:
+    """Whether the batch says which documents it holds; a stage fails one that does not, warned about here."""
+    try:
+        read_manifest(base_path)
+    except Exception as e:
+        logger.warning("%s: manifest not readable: %s", base_path.stem, e)
+        return False
+    return True
+
+
 def _digest(docs: list[tuple[str, str]]) -> str:
     return hashlib.sha256("\n".join(sorted(h or "" for h, _ in docs)).encode()).hexdigest()
 
@@ -53,12 +63,13 @@ def batch_done(base_path: Path, mgr: CheckpointManager | None, *sidecars: Path) 
 
 def record_batch(
     base_path: Path, mgr: CheckpointManager | None, *,
-    succeeded: int | None = None, failed: int = 0, errored: Collection[str] = (),
+    succeeded: int | None = None, failed: int | None = None, errored: Collection[str] = (),
 ) -> None:
     """Checkpoint the batch (no-op without *mgr*, or without a readable manifest).
 
-    *succeeded* defaults to every document. The documents whose ``source_hash`` is in *errored* are
-    left out of the processed ids, and the batch is then not finished, so a resume runs it again.
+    The documents whose ``source_hash`` is in *errored* are left out of the processed ids, and the
+    batch is then not finished, so a resume runs it again. *succeeded* defaults to the documents not
+    in it, *failed* to those that are.
     """
     if mgr is None or not (docs := batch_docs(base_path)):
         return
@@ -66,9 +77,10 @@ def record_batch(
     mgr.state.finished_batches[base_path.stem] = "" if errored else _digest(docs)
     done = [doc_id for h, doc_id in docs if h not in errored]
     mgr.update(
-        doc_ids=done, succeeded=len(docs) if succeeded is None else succeeded, failed=failed,
+        doc_ids=done, succeeded=len(done) if succeeded is None else succeeded,
+        failed=len(docs) - len(done) if failed is None else failed,
         batch_num=int(base_path.stem.replace("batch-", "") or 0),
     )
 
 
-__all__ = ["batch_docs", "batch_done", "record_batch"]
+__all__ = ["batch_docs", "batch_done", "manifest_readable", "record_batch"]

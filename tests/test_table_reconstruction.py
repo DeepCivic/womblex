@@ -186,7 +186,7 @@ class TestOcrPageScoping:
         steps: list[str] | None = None,
     ) -> None:
         def _fake_ocr_page(page, dpi, lang, engine, engine_options):
-            return ("page text", 90.0, list(steps or []), native_order, regions, (1700, 2200))
+            return ("page text", 90.0, list(steps or []), native_order, regions, (1700, 2200), None)
 
         monkeypatch.setattr(
             "womblex.ingest.strategies_scanned._ocr_page", _fake_ocr_page,
@@ -523,7 +523,7 @@ class TestOrchestratorTableWiring:
         from womblex.ingest.orchestrator import _apply_ocr_page, _PageAccum
 
         def _fake_ocr_page(page, dpi, lang, engine, engine_options):
-            return ("whole page OCR text", 90.0, list(steps), False, regions, self.DIMS)
+            return ("whole page OCR text", 90.0, list(steps), False, regions, self.DIMS, None)
 
         monkeypatch.setattr(
             "womblex.ingest.strategies_scanned._ocr_page", _fake_ocr_page,

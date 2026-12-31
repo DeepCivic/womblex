@@ -83,7 +83,7 @@ def run_chunking(
     chunk_cfg = config.chunking
     eligible: list[tuple[DocumentResult, ExtractionResult]] = [
         (dr, dr.extraction) for dr in results
-        if dr.status == "completed" and dr.extraction is not None
+        if dr.extracted and dr.extraction is not None
     ]
     if not eligible:
         return results

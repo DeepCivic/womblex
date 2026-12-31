@@ -18,6 +18,7 @@ from womblex.cli._shared import (
     discover_files,
     discover_selection,
     format_eta,
+    report_failed,
 )
 from womblex.utils.model_check import SCOPE_CHUNK, SCOPE_EXTRACT
 
@@ -225,6 +226,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     batch_size = args.batch_size or config.processing.batch_size
     total_files = len(all_files)
     total_succeeded = 0
+    total_partial = 0
     total_failed = 0
     integrity_failures: list[str] = []
     start_time = time.time()
@@ -272,6 +274,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             )
         batch = outcome.batch
         total_succeeded += batch.succeeded
+        total_partial += batch.partial
         total_failed += batch.failed
 
         # A failed check is recorded, not raised (A run is an arrow): the batch
@@ -292,10 +295,12 @@ def cmd_run(args: argparse.Namespace) -> int:
                     batch_num, outcome.shard_path, e,
                 )
 
-        doc_ids = [r.doc_id for r in batch.results]
+        # A failed document is left out, so --resume tries it again. A partial one is not: its text is
+        # in this shard, and a second extraction would put the document in the run twice.
+        settled = [r for r in batch.results if integrity_error or r.status != "error"]
         checkpoint_mgr.update(
-            doc_ids, batch.succeeded, batch.failed, batch_num,
-            paths=[relpath_key(r.path, input_root) for r in batch.results],
+            [r.doc_id for r in settled], batch.succeeded + batch.partial, batch.failed, batch_num,
+            paths=[relpath_key(r.path, input_root) for r in settled],
             integrity_error=integrity_error, shard=str(outcome.shard_path),
         )
 
@@ -305,8 +310,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         total_elapsed = time.time() - start_time
         avg_per_doc = total_elapsed / docs_done if docs_done > 0 else 0
         logger.info(
-            "[Batch %d] Complete: %d ok, %d failed (%.1fs, ETA: %s)",
-            batch_num, batch.succeeded, batch.failed, batch_elapsed,
+            "[Batch %d] Complete: %d ok, %d partial, %d failed (%.1fs, ETA: %s)",
+            batch_num, batch.succeeded, batch.partial, batch.failed, batch_elapsed,
             format_eta(avg_per_doc * docs_remaining),
         )
 
@@ -316,16 +321,21 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     total_elapsed = time.time() - start_time
     logger.info(
-        "Done in %s: %d succeeded, %d failed. Output: %s (manifest: %s)",
-        format_eta(total_elapsed), total_succeeded, total_failed, output_root, manifest_path,
+        "Done in %s: %d succeeded, %d partial, %d failed. Output: %s (manifest: %s)",
+        format_eta(total_elapsed), total_succeeded, total_partial, total_failed, output_root, manifest_path,
     )
     if integrity_failures:
         logger.error(
             "%d batch(es) failed the shard integrity check (listed in the run record's "
             "`partial`): %s", len(integrity_failures), "; ".join(integrity_failures),
         )
-        return 1
-    return 0
+    if total_failed:
+        logger.error("%d document(s) failed (`error` in the manifest says why); --resume tries them again",
+                     total_failed)
+    if total_partial:
+        logger.error("%d document(s) are missing pages (`partial` in the manifest, `error` names the pages); "
+                     "--resume does not extract them again, a new run does", total_partial)
+    return 1 if integrity_failures or total_failed or total_partial else 0
 
 
 # --- extract -----------------------------------------------------------------
@@ -377,7 +387,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
     results = run_extraction([path], config)
 
     if args.format == "txt":
-        completed = [r for r in results if r.status == "completed" and r.extraction]
+        completed = [r for r in results if r.extracted and r.extraction]
         if len(completed) != 1:
             logger.error(
                 "--format txt requires exactly 1 extraction unit, got %d. "
@@ -408,9 +418,8 @@ def cmd_extract(args: argparse.Namespace) -> int:
             logger.error("  %s: %s", r.doc_id, r.error)
 
     ok = sum(1 for r in results if r.status == "completed")
-    err = sum(1 for r in results if r.status == "error")
-    logger.info("Extracted %d unit(s) (%d ok, %d errors)", len(results), ok, err)
-    return 0 if err == 0 else 1
+    logger.info("Extracted %d unit(s) (%d ok, %d partial or failed)", len(results), ok, len(results) - ok)
+    return 0 if ok == len(results) else 1
 
 
 # --- chunk -------------------------------------------------------------------
@@ -531,7 +540,7 @@ def _cmd_chunk_shards(args: argparse.Namespace) -> int:
     if result.unavailable:
         logger.error("chunk --shards: nothing was chunked, %s", result.unavailable)
         return 1
-    return 0
+    return report_failed("chunk", result)
 
 
 def _cmd_chunk_config(args: argparse.Namespace) -> int:
@@ -577,10 +586,10 @@ def _cmd_chunk_config(args: argparse.Namespace) -> int:
         provenance=IngestProvenance.from_config(config),
     )
 
-    total_chunks = sum(len(r.chunks) for r in results if r.status == "completed")
+    total_chunks = sum(len(r.chunks) for r in results if r.extracted)
     logger.info(
-        "Done: %d ok, %d failed, %d total chunks",
-        batch.succeeded, batch.failed, total_chunks,
+        "Done: %d ok, %d partial, %d failed, %d total chunks",
+        batch.succeeded, batch.partial, batch.failed, total_chunks,
     )
     return 0
 

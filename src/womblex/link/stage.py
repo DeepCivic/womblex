@@ -44,6 +44,8 @@ class LinkStageResult:
     docs_linked: int
     total_links: int
     matched_links: int
+    docs_failed: int = 0
+    batches_failed: int = 0  # batches whose every document failed: no sidecar written
 
 
 def link_shards(
@@ -83,6 +85,8 @@ def link_shards(
     docs_linked = 0
     total_links = 0
     matched_links = 0
+    docs_failed = 0
+    batches_failed = 0
 
     for base in bases:
         if batch_done(base, checkpoint_mgr, entity_links_path_for(base)):
@@ -92,7 +96,13 @@ def link_shards(
         indexes = EvidenceIndexes(base, text_source)
         rows: list[dict] = []
         linked_now = 0
-        for source_hash, links in linker.links(base, indexes).items():
+        by_doc, errored = linker.links(base, indexes)
+        docs_failed += len(errored)
+        if errored and not by_doc:  # an empty sidecar would read as linked, with nothing found
+            logger.error("link_shards: every document of %s failed; no sidecar written", base.stem)
+            batches_failed += 1
+            continue
+        for source_hash, links in by_doc.items():
             rows.extend(_link_to_row(source_hash, lk, indexes) for lk in links)
             if any(lk.matched for lk in links):
                 linked_now += 1
@@ -106,7 +116,8 @@ def link_shards(
         batches_written += 1
         docs_linked += linked_now
 
-        record_batch(base, checkpoint_mgr, succeeded=linked_now, failed=len(batch_docs(base)) - linked_now)
+        record_batch(base, checkpoint_mgr, errored=errored, succeeded=linked_now,
+                     failed=len(batch_docs(base)) - linked_now)
 
         logger.info("link_shards: %s wrote %d link rows (%d docs linked)",
                     base.stem, len(rows), linked_now)
@@ -116,6 +127,8 @@ def link_shards(
         docs_linked=docs_linked,
         total_links=total_links,
         matched_links=matched_links,
+        docs_failed=docs_failed,
+        batches_failed=batches_failed,
     )
 
 
@@ -146,14 +159,17 @@ class _MentionLinker:
             )))
         self._kinds = sorted(set().union(*(k for k, _ in self._matchers)))
 
-    def links(self, base: Path, _indexes: EvidenceIndexes) -> dict[str, list[Link]]:
+    def links(self, base: Path, _indexes: EvidenceIndexes) -> tuple[dict[str, list[Link]], set[str]]:
+        """Each document's links, and the documents that failed."""
         out: dict[str, list[Link]] = {}
+        errored: set[str] = set()
         for source_hash, candidates in _candidates_for_batch(base, self._kinds).items():
             try:
                 out[source_hash] = [self._match(c) for c in candidates]
             except Exception as e:  # one document must not stop the batch
-                logger.warning("link_shards: %s failed (%s)", source_hash, e)
-        return out
+                logger.error("link_shards: %s failed (%s)", source_hash, e)
+                errored.add(source_hash)
+        return out, errored
 
     def _match(self, candidate: Candidate) -> Link:
         link = Link(candidate, None, 0.0, "unmatched")
@@ -172,8 +188,10 @@ class _TextLinker:
         self._book = PhraseBook(loaded)
         logger.info("link_shards: matching %d distinct names in the text", len(self._book))
 
-    def links(self, _base: Path, indexes: EvidenceIndexes) -> dict[str, list[Link]]:
+    def links(self, _base: Path, indexes: EvidenceIndexes) -> tuple[dict[str, list[Link]], set[str]]:
+        """Each document's links, and the documents that failed."""
         out: dict[str, list[Link]] = {}
+        errored: set[str] = set()
         for source_hash in indexes.source_hashes:
             index = indexes.get(source_hash)
             if index is None or not index.narrative:
@@ -184,8 +202,9 @@ class _TextLinker:
                     heading_spans=index.kind_spans("heading"),
                 )
             except Exception as e:  # one document must not stop the batch
-                logger.warning("link_shards: %s failed (%s)", source_hash, e)
-        return out
+                logger.error("link_shards: %s failed (%s)", source_hash, e)
+                errored.add(source_hash)
+        return out, errored
 
 
 # ---------------------------------------------------------------------------

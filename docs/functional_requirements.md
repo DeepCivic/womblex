@@ -133,7 +133,7 @@ Terms the requirements use, as the code defines them.
 
 - Native document pages extract selectable text and logical structure directly.
 - Scanned pages undergo layout analysis, deskewing, and dynamic binarisation prior to OCR.
-- OCR processes producing an average confidence score below an acceptable threshold (e.g., 40%) raise a warning.
+- OCR processes producing an average confidence score below an acceptable threshold (e.g., 40%) raise a warning. A page an OCR model did not read, or whose answer was cut short, is named in the document's manifest row (`status: partial`, or `error` when the document yielded nothing at all) and does not stop the batch.
 - The extraction outputs distinct elements (paragraphs, headings, tables, forms, images) with logical reading order preserved.
 
 ## 6. Native Office and Spreadsheet Extraction
@@ -317,7 +317,7 @@ Terms the requirements use, as the code defines them.
 
 ## 14. Batch Processing, Resiliency, and Operational Controls
 
-**Paid:** A retry or resume reruns stages; each unit of a paid stage it redoes is billed again.
+**Paid:** A retry or resume reruns stages; each unit of a paid stage it redoes is billed again, except that `embed` sends only the requests an unfinished batch has no kept answer for.
 
 **As** a user,
 **I want** reliable batching, checkpointing, and discrete execution controls (CLI/UI),
@@ -330,7 +330,7 @@ Terms the requirements use, as the code defines them.
 **Acceptance criteria:**
 
 - Processing occurs in configurable batches, appending results and writing a checkpoint as each batch completes.
-- Resuming an interrupted run reconciles checkpoints and skips completed documents.
+- Resuming an interrupted run reconciles checkpoints and skips completed documents; a failed document is tried again. A run that leaves a document failed or partial exits 1.
 - A document error is isolated, recorded in the manifest as a `status: error` row, and does not stop its batch. A source that could not be read has `extraction_method: unreadable` and a `source_hash` over `unreadable:`, its `source_relpath`, `:` and the batch number (never empty, and distinct in each firing of a collection); a document that failed after its bytes were read keeps its file-bytes hash and its method. `SourceResolver` declines an unreadable row as `unsupported_basis`, naming its `source_relpath`.
 - Stages can be dispatched independently from the CLI; idempotent queueing keeps dependent stages in order.
 - `womblex retry-stage` forks a failed distributed stage from its first failed unit, so finished units are not rerun.
@@ -519,7 +519,7 @@ These requirements described the admin console (`womblex ui`). The console now l
 
 ## 28. Fleet Runs — Honour the Dispatch, Report the Truth
 
-**Paid:** A retry redoes the affected units of paid stages, and each is billed again.
+**Paid:** A retry redoes the affected units of paid stages, and each is billed again (`embed` sends only the requests it has no kept answer for).
 
 **As** an operator, or a system submitting work,
 **I want** fleet runs to use the config they were sent with, run only on workers checked for them, and show their real status after a fix,

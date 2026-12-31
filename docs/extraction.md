@@ -152,7 +152,7 @@ One row per source file in the batch.
 | `source_relpath` | string — path under that root; root + relpath names the document |
 | `extraction_method` | string — `unreadable` where the source could not be read (its `source_hash` is then SHA-256 over `unreadable:<source_relpath>:<batch number>`, or the filename where no root is declared, not over bytes) |
 | `elements_count`, `table_cells_count`, `form_fields_count` | int64 |
-| `status` | string — `completed`, or `error` for a document that failed (written as a row with no elements, so every document a batch was given is accounted for) |
+| `status` | string — `completed`, or `error` for a document that failed (written as a row with no elements, so every document a batch was given is accounted for), or `partial` (3.5) for one with pages that were not read in full: an OCR request that failed, or an answer cut short at its token limit. A `partial` row keeps the elements that were read, and `error` names the pages (counted from 0, as `elements.page`) and the reasons. A document with such pages that yielded nothing at all is an `error` |
 | `error` | string — empty on success; the failure otherwise |
 | `extracted_at_iso` | string |
 | `parser_version` | string |

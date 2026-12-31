@@ -215,8 +215,8 @@ def _extract(
         # only in womblex.batch.
         published = ctx.store.upload_glob(shards_dir, f"{outcome.shard_path.stem}.*", shard_prefix)
         logger.info(
-            "[batch %d] %d ok, %d failed -> %s",
-            batch_num, outcome.batch.succeeded, outcome.batch.failed, shard_prefix,
+            "[batch %d] %d ok, %d partial, %d failed -> %s",
+            batch_num, outcome.batch.succeeded, outcome.batch.partial, outcome.batch.failed, shard_prefix,
         )
         return published
 

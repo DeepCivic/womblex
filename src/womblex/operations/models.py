@@ -34,7 +34,12 @@ class DocumentResult:
     enrichment: Any = None  # EnrichmentResult when isaacus extra installed
     graph: Any = None  # DocumentGraph when isaacus extra installed
     error: str | None = None
-    status: str = "pending"
+    status: str = "pending"  # then the manifest's own: completed, partial or error
+
+    @property
+    def extracted(self) -> bool:
+        """Whether there is text to work on: all of it, or all but some pages (``partial``)."""
+        return self.status in ("completed", "partial")
 
 
 @dataclass
@@ -46,6 +51,10 @@ class BatchResult:
     @property
     def succeeded(self) -> int:
         return sum(1 for r in self.results if r.status == "completed")
+
+    @property
+    def partial(self) -> int:
+        return sum(1 for r in self.results if r.status == "partial")
 
     @property
     def failed(self) -> int:

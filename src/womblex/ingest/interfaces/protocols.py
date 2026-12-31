@@ -39,12 +39,17 @@ class OCRPageResult:
     ``markdown`` and set ``reading_order_native=True``.
 
     Strategies normalise both shapes into the existing TextBlock pipeline.
+
+    ``error`` says why the page was not read, or not read in full (a failed request, a model
+    stopped at its token limit). It is published in the manifest, so it carries no address,
+    account or text of the page.
     """
 
     regions: list[OCRRegionResult] = field(default_factory=list)
     markdown: str | None = None
     reading_order_native: bool = False
     confidence: float = 1.0  # page-level confidence, 0-1
+    error: str | None = None
 
 
 @runtime_checkable

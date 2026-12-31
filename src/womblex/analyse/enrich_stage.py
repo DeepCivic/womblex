@@ -78,7 +78,7 @@ from womblex.store.enrichment_output import (
     write_graph_edges_shard,
 )
 from womblex.store.output import chunks_path_for, read_chunks, read_elements, read_manifest
-from womblex.store.stage_checkpoint import batch_done, record_batch
+from womblex.store.stage_checkpoint import batch_done, manifest_readable, record_batch
 from womblex.utils.token_packer import (
     TextSegment,
     TokenCounter,
@@ -97,7 +97,7 @@ class EnrichStageResult:
     narrative_tokens: int = 0
     table_tokens: int = 0
     docs_failed: int = 0  # documents with a failed request, a table's included
-    batches_failed: int = 0  # batches whose every request failed: no sidecar written
+    batches_failed: int = 0  # every request failed, or the manifest is unreadable: no sidecar
 
 
 def enrich_shards(
@@ -153,6 +153,10 @@ def enrich_shards(
             logger.info("enrich_shards: skipping %s (all docs checkpointed)", base.stem)
             continue
 
+        if not manifest_readable(base):
+            logger.error("enrich_shards: %s not enriched, no sidecar written", base.stem)
+            batches_failed += 1
+            continue
         narratives, doc_ids_by_hash = _load_narratives(base, text_source)
         min_chars = max(1, enrichment_config.skip_short_documents)
         packable = [
@@ -261,6 +265,8 @@ def plan_enrichment(
     plan = EnrichPlan()
     min_chars = max(1, enrichment_config.skip_short_documents)
     for base in bases:
+        if not manifest_readable(base):  # the stage would send nothing for it
+            continue
         narratives, _ = _load_narratives(base, text_source)
         packable = [(h, t) for h, t in narratives.items() if len(t.strip()) >= min_chars]
         tables = _load_tables(base, text_source) if enrichment_config.include_tables else {}
@@ -371,10 +377,7 @@ def _load_narratives(
     (normalise / spellfix) is applied before reassembly, so Kanon-2 enriches the
     same repaired text the chunker chunks — keeping mention/chunk offsets aligned.
     """
-    try:
-        manifest = read_manifest(base_path)
-    except Exception:
-        return {}, {}
+    manifest = read_manifest(base_path)
     src_to_doc = dict(zip(
         manifest.column("source_hash").to_pylist(),
         manifest.column("doc_id").to_pylist(),

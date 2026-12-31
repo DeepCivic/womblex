@@ -6,6 +6,7 @@ import json
 import shutil
 from pathlib import Path
 
+import pyarrow.parquet as pq
 import pytest
 
 from tests._synthetic import REGISTER_CSV
@@ -81,3 +82,52 @@ def test_resume_re_extracts_a_failed_batch(
     state = json.loads((tmp_path / "ckpt" / "r" / "integ_checkpoint.json").read_text())
     assert state["failed_batches"] == []
     assert "doc-00" in state["processed_ids"]
+
+
+def test_a_failed_document_exits_1_and_resume_tries_it_again(tmp_path: Path) -> None:
+    input_root = tmp_path / "in"
+    input_root.mkdir()
+    shutil.copy(REGISTER_CSV, input_root / "same.csv")
+    bad = input_root / "same.pdf"  # shares its stem with the good one
+    bad.write_bytes(b"not a pdf")
+    cfg = _config(tmp_path, input_root)
+    manifest = tmp_path / "out" / "r" / "manifest.parquet"
+
+    def rows() -> dict[str, str]:
+        table = pq.read_table(str(manifest))
+        assert table.num_rows == 2  # one row per document, however often it was tried
+        return dict(zip(table.column("filename").to_pylist(), table.column("status").to_pylist()))
+
+    assert cmd_run(_args(cfg)) == 1
+    assert rows() == {"same.csv": "completed", "same.pdf": "error"}
+    assert cmd_run(_args(cfg, resume=True)) == 1  # tried again, failed again
+    assert rows() == {"same.csv": "completed", "same.pdf": "error"}
+
+    # The same bytes now extract: what failed was the run's surroundings, not the file.
+    with pytest.MonkeyPatch.context() as mp:
+        from womblex.ingest.extract import ExtractionResult
+        from womblex.operations import extract
+
+        mp.setattr(extract, "detect_file_type", lambda *_a: None)
+        mp.setattr(extract, "extract_text", lambda *_a, **_k: [ExtractionResult(method="t")])
+        assert cmd_run(_args(cfg, resume=True)) == 0
+    assert rows() == {"same.csv": "completed", "same.pdf": "completed"}
+    record = read_run_record(manifest)
+    assert record is not None and record["inputs"]["statuses"] == {"completed": 2}
+    assert cmd_run(_args(cfg, resume=True)) == 0  # nothing left
+
+
+def test_a_partial_document_exits_1_and_is_not_extracted_twice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from womblex.ingest.extract import ExtractionResult
+    from womblex.operations import extract
+
+    input_root = tmp_path / "in"
+    input_root.mkdir()
+    shutil.copy(REGISTER_CSV, input_root / "a.csv")
+    monkeypatch.setattr(extract, "extract_text",
+                        lambda *_a, **_k: [ExtractionResult(method="t", page_errors={2: "timed out"})])
+    cfg = _config(tmp_path, input_root)
+
+    assert cmd_run(_args(cfg)) == 1
+    assert cmd_run(_args(cfg, resume=True)) == 0
+    assert not (tmp_path / "out" / "r" / "documents" / "batch-0002._manifest.parquet").exists()

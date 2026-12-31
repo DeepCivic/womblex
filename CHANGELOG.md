@@ -9,6 +9,10 @@ Entries are terse by design; rationale lives in the PR/commit history.
 ## [Unreleased]
 
 ### Fixed
+- **A page an OCR model did not read is recorded.** With `mistral-ocr` or `ollama`, a failed request left a blank page and an answer cut off at the token limit left half of one, both in a document marked `completed`. The document is now `partial`, a new manifest `status` (contract 3.5) whose `error` names the pages and reasons, or `error` when nothing at all was read. The rest of the batch carries on.
+- **`money`, `stats` and `link` no longer finish a batch over a failed document.** The failure was logged, the batch checkpointed as done and a store unit published as complete. Such a batch is now run again on resume, its store unit is marked incomplete, and the command exits 1. `chunk` and `enrich` count a batch whose manifest cannot be read as failed; they wrote an empty sidecar for it. `embed` and `pii` pass over a batch with no `*.chunks.parquet`, with a warning.
+- **`womblex run --resume` tries failed documents again.** They were recorded as processed and skipped for good. The run manifest keeps one row per document: the failed row a later one answers stays in its own batch's manifest. A checkpoint written before this version still lists its failed documents as processed.
+- **`embed` does not pay twice for a batch it could not finish.** One failed request discarded every vector the batch had already been sent. They are kept under `<run>/partial/embed/` and a retry sends only the missing requests.
 - **`enrich` runs on an object store again.** Its contract did not declare `*.table_cells.parquet`, which `enrichment.include_tables` (on by default) reads, so every store or fleet run of the stage failed.
 - **An API outage in `enrich` or `embed` is a failure, not an empty success.** A batch whose every request failed wrote empty sidecars; a store run published them, exited 0 and skipped the batch from then on. No sidecar is written for such a batch now, and `run-stage`, a workflow step, the fleet and the `enrich` / `embed` / `chunk` commands report it (exit 1). A store unit some of whose documents failed is published, marked `<run>/receipts/<stage>/<unit>.incomplete.json`, reported failed and never skipped; the fleet does not retry it by itself, since that would pay again for what succeeded (`retry-stage` runs it). The run manifest carries the checksums of what it published.
 - **An object store is listed afresh every time.** The S3 backend kept each directory listing for the life of the process, so a worker or the service API did not see runs and sidecars another process had since published. `use_listings_cache` in a location's own storage options still turns the cache on.
@@ -20,6 +24,10 @@ Entries are terse by design; rationale lives in the PR/commit history.
 - **A fresh `womblex run` into an existing run id no longer mixes two runs.** The old run's later batches and its stage sidecars stayed beside the new ones and were read as the new run's. The old `documents/` is now kept as `documents.superseded-<UTC time>`.
 - Two delivery acknowledgements arriving together are both recorded.
 - `womblex link` and `graph-refresh` pass over a batch `enrich` wrote nothing for, with a warning.
+
+### Changed
+- **Breaking: `womblex run` and `womblex extract` exit 1 when a document failed or is partial.** They exited 0. The run still completes every batch and writes its manifest first.
+- **CI scans the whole tree for secrets and unsafe patterns**, with the commit hook's own configuration, and a release publishes to PyPI only after every CI job has passed on the tagged commit. The dependency audit ignores one advisory, CVE-2026-137940 in Pillow, which has no fixed release and is in a module nothing here imports.
 
 ## [0.7.0] - 2026-12-14
 
