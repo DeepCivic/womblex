@@ -1,5 +1,6 @@
-# KeyHog allowlist — the counterpart to `.secrets.baseline` for the scanner CI
-# runs over the working tree *and* over reachable history.
+# KeyHog allowlist — the counterpart to `.secrets.baseline` for a KeyHog scan of
+# the working tree or of reachable history. No workflow runs one: CI runs
+# detect-secrets (`.pre-commit-config.yaml`); this file is for a scan by hand.
 #
 # Every entry is one reviewed value, keyed by the SHA-256 of the value itself
 # (`hash:`), never by path and never by detector. That is deliberate:
@@ -7,8 +8,8 @@
 #   * A path rule would hide a real credential added to the same file later.
 #   * A detector rule would hide it anywhere in the repository.
 #   * Inline `keyhog:ignore` comments are read from working-tree source text
-#     only — they do not suppress a match in git history, which is half of what
-#     CI scans, and three of these values sit in files no comment can annotate.
+#     only — they do not suppress a match in git history, and three of these
+#     values sit in files no comment can annotate.
 #
 # So a hash entry retires exactly one value, in the tree and in history, and
 # stops matching the moment that value changes. Read the reason before adding
@@ -39,7 +40,7 @@ hash:1a32c4e7a732c34e81dfc1d41e93899e372ff649197de48d902c2f39698c3602 ; reason="
 # read only by the test suite, and a credential *is* a legitimate thing to find
 # there — a dummy key in a document is exactly the kind of input an extraction
 # fixture exists to carry. detect-secrets is excluded from the same tree in
-# `.github/workflows/ci.yml` for the same reason.
+# `.pre-commit-config.yaml` for the same reason.
 #
 # Scanning it produced three findings, all read at the reported offset and all
 # artefacts of what these documents are:

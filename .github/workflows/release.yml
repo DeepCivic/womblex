@@ -6,7 +6,15 @@ on:
       - "v*"
 
 jobs:
+  checks:
+    # CI's own jobs on the tagged commit: PyPI takes no upload back.
+    name: CI
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
   build-and-publish:
+    needs: checks
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -47,12 +55,12 @@ jobs:
 
       - name: Build sdist and wheel
         run: |
-          python -m pip install --upgrade pip build
+          python -m pip install build==1.6.1
           python -m build
 
       - name: Check distributions
         run: |
-          pip install twine
+          pip install twine==6.1.0
           twine check dist/*
 
       - name: Publish to PyPI

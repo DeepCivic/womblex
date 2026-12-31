@@ -83,7 +83,7 @@ def test_the_queue_key_for_an_unchanged_config_is_the_one_rows_already_queued_ca
     # the recipe the key has always had: sorted (slot, name, options) of the models the scope uses
     ident = [("isaacus", "kanon-2-enricher", "{}")]
     assert model_check.models_key(config, "enrich") == hashlib.sha256(json.dumps(ident).encode()).hexdigest()[:10]
-    assert model_check.models_key(config, "enrich") == "8bec191542"
+    assert model_check.models_key(config, "enrich") == "8bec191542"  # pragma: allowlist secret -- config digest
 
 
 def test_a_worker_whose_deployment_fails_still_serves_extraction_but_not_the_stage(tmp_path, monkeypatch) -> None:

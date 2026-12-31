@@ -44,7 +44,7 @@ def test_an_env_reference_is_resolved_where_it_nests_and_an_unset_one_names_opti
     monkeypatch.setenv("ACME_KEY", "k-value")
     assert resolve_options({"account_name": "acme", "account_key": {"env": "ACME_KEY"},
                             "client_kwargs": {"token": {"env": "ACME_KEY"}}}) == {
-        "account_name": "acme", "account_key": "k-value", "client_kwargs": {"token": "k-value"}}
+        "account_name": "acme", "account_key": "k-value", "client_kwargs": {"token": "k-value"}}  # pragma: allowlist secret -- made-up credential
     monkeypatch.delenv("ACME_KEY")
     with pytest.raises(ValueError, match=r"client_kwargs\.token reads environment variable ACME_KEY, which is not set"):
         resolve_options({"client_kwargs": {"token": {"env": "ACME_KEY"}}})
@@ -62,7 +62,7 @@ def test_a_secret_written_as_a_value_is_found_and_a_reference_or_plain_option_is
 
 
 def test_what_is_shown_is_a_variable_name_or_a_mask_never_a_value() -> None:
-    shown = describe_options({"account_name": "acme", "account_key": {"env": "ACME_KEY"}, "password": "hunter2",
+    shown = describe_options({"account_name": "acme", "account_key": {"env": "ACME_KEY"}, "password": "hunter2",  # pragma: allowlist secret -- made-up credential
                               "client_kwargs": {"endpoint_url": "https://acct.r2.cloudflarestorage.com"}})
     assert shown == {"account_name": "acme", "account_key": {"env": "ACME_KEY"}, "password": "••••••••",
                      "client_kwargs": {"endpoint_url": "https://acct.r2.cloudflarestorage.com"}}
@@ -103,7 +103,7 @@ def test_another_backend_gets_exactly_the_options_given_and_none_of_the_s3_ones(
     assert storage_options_from_env("az://container/x") == {}
     assert storage_options_from_env("az://container/x", explicit={
         "account_name": "acme", "account_key": {"env": "ACME_KEY"}}) == {
-        "account_name": "acme", "account_key": "az-key"}
+        "account_name": "acme", "account_key": "az-key"}  # pragma: allowlist secret -- made-up credential
 
 
 def test_the_environment_gives_each_location_its_own_options(monkeypatch) -> None:
@@ -138,7 +138,7 @@ def test_the_options_reach_fsspec_unchanged(monkeypatch) -> None:
     monkeypatch.setenv("ACME_KEY", "az-key")
     RemoteStore.from_uri("az://container/x", explicit={"account_name": "acme", "account_key": {"env": "ACME_KEY"},
                                                        "anon": False})
-    assert seen == {"account_name": "acme", "account_key": "az-key", "anon": False}
+    assert seen == {"account_name": "acme", "account_key": "az-key", "anon": False}  # pragma: allowlist secret -- made-up credential
 
 
 def test_a_destination_may_carry_options_but_not_a_secret_as_a_value(tmp_path: Path) -> None:

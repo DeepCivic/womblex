@@ -110,7 +110,7 @@ def test_a_redelivery_writes_the_next_record_and_keeps_the_one_it_replaced(run_r
 
 
 @pytest.mark.parametrize("destination, problem", [
-    ({"credentials": {"key_env": "WOMBLEX_TEST_UNSET_KEY", "secret_env": "WOMBLEX_TEST_UNSET_SECRET"}},
+    ({"credentials": {"key_env": "WOMBLEX_TEST_UNSET_KEY", "secret_env": "WOMBLEX_TEST_UNSET_SECRET"}},  # pragma: allowlist secret -- names a variable, not a key
      "WOMBLEX_TEST_UNSET_KEY, WOMBLEX_TEST_UNSET_SECRET not set"),
     ({"uri": "az://container/x"}, "cannot write to az://"),  # adlfs is not installed
 ])
@@ -142,7 +142,7 @@ def test_a_workflow_that_delivers_runs_over_a_runs_documents(run_root: Path, tmp
 
 
 @pytest.mark.parametrize("destinations, message", [
-    ([{"kind": "object_store", "name": "a", "uri": "s3://key:secret@bucket/x"}], "names no credentials"),
+    ([{"kind": "object_store", "name": "a", "uri": "s3://key:secret@bucket/x"}], "names no credentials"),  # pragma: allowlist secret -- made-up credential
     ([{"kind": "object_store", "name": "a", "uri": "/x"}, {"kind": "object_store", "name": "a", "uri": "/y"}],
      "more than once"),
     ([{"kind": "object_store", "name": "a", "uri": "s3:/bucket/x"}], "needs '://'"),

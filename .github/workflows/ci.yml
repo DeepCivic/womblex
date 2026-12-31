@@ -6,6 +6,11 @@ on:
   # Every PR, whatever its base, so each PR in a stack is checked before it is
   # retargeted to main.
   pull_request:
+  # A release runs every job here before it publishes (release.yml).
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -15,7 +20,7 @@ jobs:
       postgres:
         image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
         env:
-          POSTGRES_PASSWORD: womblex
+          POSTGRES_PASSWORD: womblex  # pragma: allowlist secret -- this job's own throwaway database
           POSTGRES_DB: womblex
         ports: ["5432:5432"]
         options: >-
@@ -63,8 +68,26 @@ jobs:
         # carry; maintainers run them locally. Tests that call a paid API
         # (Isaacus, Bedrock) skip without credentials, which CI does not have.
         env:
-          WOMBLEX_DB_DSN: postgresql://postgres:womblex@localhost:5432/womblex
+          WOMBLEX_DB_DSN: postgresql://postgres:womblex@localhost:5432/womblex  # pragma: allowlist secret -- this job's own throwaway database
         run: uv run --no-sync python -m pytest tests/ -v -m "not benchmark"
+
+  scans:
+    name: Secret and SAST scans
+    runs-on: ubuntu-latest
+    # The commit hooks, over the whole tree: they are opt-in per clone and
+    # `--no-verify` walks past them. Run through pre-commit so the versions,
+    # rules and exclusions are the hooks' own, stated once.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.7"
+          python-version: "3.12"
+
+      - name: detect-secrets and semgrep (.pre-commit-config.yaml)
+        run: uvx pre-commit@4.6.1 run --all-files --show-diff-on-failure
 
   docs:
     name: API reference
@@ -143,9 +166,16 @@ jobs:
         # Every extra, dev included, read from the hashed export with no
         # resolve. pip-audit runs pinned through uvx, so it is not a project
         # dependency.
+        #
+        # An advisory is ignored only while no fixed release exists and the code
+        # it names is never reached. Each names why, and goes when a fix ships:
+        #   GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940), pillow 13.0.0, the latest: a
+        #   crash in PIL.ImageMath, which neither Womblex nor a locked
+        #   dependency imports.
         run: |
           uv export --frozen --all-extras --no-emit-project -o "$RUNNER_TEMP/requirements.txt"
-          uvx pip-audit@2.10.1 --disable-pip -r "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit@2.10.1 --disable-pip -r "$RUNNER_TEMP/requirements.txt" \
+            --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
   images:
     name: Container image (${{ matrix.name }})

@@ -210,7 +210,7 @@ def test_a_table_made_before_owners_gains_the_column_and_reads_unowned(tmp_path)
 
 # --- inbound hooks ------------------------------------------------------------
 
-_HOOK = {"name": "crm", "secret_env": "CRM_KEY", "events": ["documents_added", "run_requested"]}
+_HOOK = {"name": "crm", "secret_env": "CRM_KEY", "events": ["documents_added", "run_requested"]}  # pragma: allowlist secret -- names a variable, not a key
 
 
 def test_inbound_hooks_parse_and_stay_out_of_the_digest_only_when_empty() -> None:
@@ -223,7 +223,7 @@ def test_inbound_hooks_parse_and_stay_out_of_the_digest_only_when_empty() -> Non
 
 @pytest.mark.parametrize(("hooks", "match"), [
     ([{**_HOOK, "name": "a/b"}], "safe token"),
-    ([_HOOK, {**_HOOK, "secret_env": "OTHER"}], "more than once"),
+    ([_HOOK, {**_HOOK, "secret_env": "OTHER"}], "more than once"),  # pragma: allowlist secret -- names a variable, not a key
     ([{**_HOOK, "events": ["nope"]}], "subset of"),
     ([{**_HOOK, "events": []}], "subset of"),
     ([{**_HOOK, "secret_env": " "}], "secret_env"),

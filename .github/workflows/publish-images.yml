@@ -173,6 +173,7 @@ jobs:
           #
           #   docker compose --env-file deploy/images.env up
           WOMBLEX_IMAGE_RELEASE=${GITHUB_REF_NAME}
+          # pragma: allowlist nextline secret -- a commit id
           WOMBLEX_IMAGE_COMMIT=${GITHUB_SHA}
           WOMBLEX_PIPELINE_IMAGE=${pipeline}
           EOF

@@ -2,10 +2,10 @@
 # f67a2c5a8e2289817d7a65e1920fa5d67953d3e6 (Apache-2.0); the five hooks that
 # validate runwAI's own structure are dropped, leaving the two that read code.
 #
-# This is the only place in womblex where a check stops an action, and
-# `git commit --no-verify` walks straight past it. CI re-runs both over the
-# whole tree, plus a history pass the hook cannot do. Nothing here blocks a
-# merge — that is branch protection, a GitHub setting, not a file.
+# `git commit --no-verify` walks straight past these, so CI runs this same file
+# over the whole tree (`scans` in .github/workflows/ci.yml). Neither reads
+# history. Nothing here blocks a merge — that is branch protection, a GitHub
+# setting, not a file.
 #
 # Both hooks are pinned to an exact version. An unpinned scanner is a check
 # whose verdict can change under you with no commit in between, which is the
@@ -64,9 +64,8 @@ repos:
       # semgrep prints findings and exits zero, which is the most common way a
       # scanner ends up installed but enforcing nothing.
       #
-      # Only the local rulesets run here: the registry rulesets CI uses
-      # (p/python, p/owasp-top-ten) are fetched over the network at scan time,
-      # which a commit hook must not depend on.
+      # Only the local rulesets run: registry rulesets are fetched over the
+      # network at scan time, which a commit hook must not depend on.
       - id: womblex-semgrep
         name: "SAST (semgrep, local rulesets)"
         entry: >-

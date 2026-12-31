@@ -17,7 +17,7 @@ from womblex.cloud.workflow_runner import run_workflow_local
 from womblex.cloud.workflow_store import validate_workflow_spec
 from womblex.store.run_manifest import read_run_record
 
-_HOOK = {"kind": "webhook", "name": "hook", "url": "https://consumer.invalid/womblex", "secret_env": "WOMBLEX_TEST_HOOK_KEY"}
+_HOOK = {"kind": "webhook", "name": "hook", "url": "https://consumer.invalid/womblex", "secret_env": "WOMBLEX_TEST_HOOK_KEY"}  # pragma: allowlist secret -- names a variable, not a key
 
 
 class _Receiver:
@@ -40,7 +40,7 @@ def receiver(monkeypatch: pytest.MonkeyPatch) -> _Receiver:
     return got
 
 
-@pytest.mark.parametrize("url", ["ftp://consumer/x", "https://user:pw@consumer/x", "consumer/x"])
+@pytest.mark.parametrize("url", ["ftp://consumer/x", "https://user:pw@consumer/x", "consumer/x"])  # pragma: allowlist secret -- made-up credential
 def test_a_webhook_url_is_http_and_holds_no_secret(url: str):
     with pytest.raises(ValueError, match="webhook URL"):
         validate_workflow_spec({"preset": "p", "steps": [{"stage": "chunk"}], "destinations": [{**_HOOK, "url": url}]})
