@@ -58,7 +58,7 @@ from womblex.store.money_output import (
     write_money_columns,
     write_money_spans,
 )
-from womblex.store.output import read_manifest
+from womblex.store.stage_checkpoint import batch_done, record_batch
 
 logger = logging.getLogger(__name__)
 
@@ -113,7 +113,7 @@ def money_shards(
     batches_written = spans_written = columns_classified = money_columns = 0
 
     for base in bases:
-        if checkpoint_mgr is not None and _all_docs_checkpointed(base, checkpoint_mgr):
+        if batch_done(base, checkpoint_mgr, money_spans_path_for(base)):
             logger.info("money_shards: skipping %s (all docs checkpointed)", base.stem)
             continue
 
@@ -126,15 +126,7 @@ def money_shards(
         columns_classified += len(column_rows)
         money_columns += sum(1 for r in column_rows if r["verdict"] == "money")
 
-        if checkpoint_mgr is not None:
-            doc_ids = _doc_ids(base)
-            if doc_ids:
-                checkpoint_mgr.update(
-                    doc_ids=doc_ids,
-                    succeeded=len(doc_ids),
-                    failed=0,
-                    batch_num=int(base.stem.replace("batch-", "") or 0),
-                )
+        record_batch(base, checkpoint_mgr)
 
         logger.info(
             "money_shards: %s wrote %d spans over %d columns",
@@ -470,20 +462,6 @@ def _column_row(
         "null_fraction": verdict.null_fraction, "confidence": verdict.confidence,
         "cells_total": verdict.cells_total, "cells_extracted": cells_extracted,
     }
-
-
-def _doc_ids(base_path: Path) -> list[str]:
-    try:
-        return list(read_manifest(base_path).column("doc_id").to_pylist())
-    except Exception:
-        return []
-
-
-def _all_docs_checkpointed(base_path: Path, mgr: CheckpointManager) -> bool:
-    if not money_spans_path_for(base_path).exists():
-        return False
-    doc_ids = _doc_ids(base_path)
-    return bool(doc_ids) and all(d in mgr.state.processed_ids for d in doc_ids)
 
 
 __all__ = ["MoneyStageResult", "money_shards"]

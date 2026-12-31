@@ -56,7 +56,7 @@ from womblex.store.enrichment_output import (
     read_enrichment_entities,
 )
 from womblex.store.evidence import CHUNK, TABLE_LAYER, evidence
-from womblex.store.output import read_chunks, read_manifest
+from womblex.store.output import read_chunks
 from womblex.store.pii_output import (
     MASK_MASKED,
     MASK_NO_ENTITY,
@@ -65,6 +65,7 @@ from womblex.store.pii_output import (
     write_clean_text,
     write_pii_spans,
 )
+from womblex.store.stage_checkpoint import batch_done, record_batch
 
 logger = logging.getLogger(__name__)
 
@@ -113,7 +114,7 @@ def pii_shards(
     chunks_masked = 0
 
     for base in bases:
-        if checkpoint_mgr is not None and _all_docs_checkpointed(base, checkpoint_mgr):
+        if batch_done(base, checkpoint_mgr, pii_spans_path_for(base)):
             logger.info("pii_shards: skipping %s (all docs checkpointed)", base.stem)
             continue
 
@@ -222,15 +223,7 @@ def pii_shards(
         batches_written += 1
         spans_written += len(span_rows)
 
-        if checkpoint_mgr is not None:
-            doc_ids = _doc_ids(base)
-            if doc_ids:
-                checkpoint_mgr.update(
-                    doc_ids=doc_ids,
-                    succeeded=len(span_rows),
-                    failed=0,
-                    batch_num=int(base.stem.replace("batch-", "") or 0),
-                )
+        record_batch(base, checkpoint_mgr, succeeded=len(span_rows))
 
         logger.info(
             "pii_shards: %s wrote %d spans, %d masked chunks",
@@ -408,20 +401,6 @@ def _known_spans_by_doc(
         else:
             narrative.setdefault(r["source_hash"], []).append(span)
     return narrative, in_tables
-
-
-def _doc_ids(base_path: Path) -> list[str]:
-    try:
-        return list(read_manifest(base_path).column("doc_id").to_pylist())
-    except Exception:
-        return []
-
-
-def _all_docs_checkpointed(base_path: Path, mgr: CheckpointManager) -> bool:
-    if not pii_spans_path_for(base_path).exists():
-        return False
-    doc_ids = _doc_ids(base_path)
-    return bool(doc_ids) and all(d in mgr.state.processed_ids for d in doc_ids)
 
 
 __all__ = ["PIIStageResult", "pii_shards"]

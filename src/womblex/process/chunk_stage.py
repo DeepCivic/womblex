@@ -64,6 +64,7 @@ from womblex.store.output import (
     read_table_cells,
     write_chunks,
 )
+from womblex.store.stage_checkpoint import batch_done, record_batch
 from womblex.utils.availability import isaacus_available, tokenizer_available
 
 logger = logging.getLogger(__name__)
@@ -155,7 +156,7 @@ def chunk_shards(
     total_chunks = 0
 
     for base in bases:
-        if checkpoint_mgr is not None and _all_docs_checkpointed(base, checkpoint_mgr):
+        if batch_done(base, checkpoint_mgr, chunks_path_for(base)):
             logger.info("chunk_shards: skipping %s (all docs checkpointed)", base.stem)
             continue
 
@@ -198,16 +199,9 @@ def chunk_shards(
         docs_chunked += chunked_now
         total_chunks += chunks_now
 
-        if checkpoint_mgr is not None and doc_ids_by_hash:
-            # Checkpoint every doc in the manifest, not just the ones that
-            # produced chunks — error/empty docs are "done" at this stage too.
-            all_doc_ids = list(doc_ids_by_hash.values())
-            checkpoint_mgr.update(
-                doc_ids=all_doc_ids,
-                succeeded=chunked_now,
-                failed=len(all_doc_ids) - chunked_now,
-                batch_num=int(base.stem.replace("batch-", "") or 0),
-            )
+        # Every doc in the manifest, not just the ones that produced chunks:
+        # error/empty docs are "done" at this stage too.
+        record_batch(base, checkpoint_mgr, succeeded=chunked_now, failed=len(doc_ids_by_hash) - chunked_now)
 
         logger.info(
             "chunk_shards: %s wrote %d chunks across %d docs",
@@ -525,26 +519,6 @@ def _chunks_to_rows(
                 "token_count": c.token_count,
             })
     return rows
-
-
-# ---------------------------------------------------------------------------
-# Checkpoint integration
-# ---------------------------------------------------------------------------
-
-
-def _all_docs_checkpointed(base_path: Path, mgr: CheckpointManager) -> bool:
-    """Return True if every doc in this batch's manifest is in the checkpoint."""
-    if chunks_path_for(base_path).exists():
-        # The sidecar exists; treat checkpoint as authoritative. If the
-        # checkpoint disagrees we still re-chunk (caller passes mgr
-        # explicitly only when they want skip semantics).
-        try:
-            m = read_manifest(base_path)
-        except Exception:
-            return False
-        doc_ids = m.column("doc_id").to_pylist()
-        return bool(doc_ids) and all(d in mgr.state.processed_ids for d in doc_ids)
-    return False
 
 
 __all__ = ["CHUNKS_SUFFIX", "ChunkStageResult", "chunk_shards"]

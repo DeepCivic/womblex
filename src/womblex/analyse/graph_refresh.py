@@ -31,7 +31,8 @@ from womblex.store.checkpoint import CheckpointManager
 from womblex.store.enrichment_output import enrichment_entities_path_for, read_enrichment_entities
 from womblex.store.evidence import TABLE_LAYER
 from womblex.store.graph_links_output import read_matching_links, write_graph_links
-from womblex.store.output import chunks_path_for, read_chunks, read_manifest
+from womblex.store.output import chunks_path_for, read_chunks
+from womblex.store.stage_checkpoint import batch_done, record_batch
 
 logger = logging.getLogger(__name__)
 
@@ -68,8 +69,7 @@ def refresh_graph_edges(
     links_written = 0
 
     for base in bases:
-        if (checkpoint_mgr is not None and _all_docs_checkpointed(base, checkpoint_mgr)
-                and read_matching_links(base) is not None):
+        if batch_done(base, checkpoint_mgr) and read_matching_links(base) is not None:
             logger.info("refresh_graph_edges: skipping %s (all docs checkpointed, links match)", base.stem)
             continue
 
@@ -93,13 +93,7 @@ def refresh_graph_edges(
         docs_refreshed += docs
         links_written += len(links)
 
-        if checkpoint_mgr is not None:
-            doc_ids = _doc_ids(base)
-            if doc_ids:
-                checkpoint_mgr.update(
-                    doc_ids=doc_ids, succeeded=docs, failed=0,
-                    batch_num=int(base.stem.replace("batch-", "") or 0),
-                )
+        record_batch(base, checkpoint_mgr, succeeded=docs)
 
         logger.info("refresh_graph_edges: %s refreshed %d docs, %d mention links", base.stem, docs, len(links))
 
@@ -164,18 +158,6 @@ def _narrative_chunks(base: Path) -> dict[str, list[tuple[int, int, int]]]:
     for mentions in by_hash.values():
         mentions.sort(key=lambda t: t[0])
     return dict(by_hash)
-
-
-def _doc_ids(base: Path) -> list[str]:
-    try:
-        return list(read_manifest(base).column("doc_id").to_pylist())
-    except Exception:
-        return []
-
-
-def _all_docs_checkpointed(base: Path, mgr: CheckpointManager) -> bool:
-    doc_ids = _doc_ids(base)
-    return bool(doc_ids) and all(d in mgr.state.processed_ids for d in doc_ids)
 
 
 __all__ = ["GraphRefreshResult", "refresh_graph_edges"]

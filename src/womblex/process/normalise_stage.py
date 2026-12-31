@@ -28,7 +28,7 @@ from womblex.store.normalise_output import (
     normalised_text_path_for,
     write_normalised_text,
 )
-from womblex.store.output import read_manifest
+from womblex.store.stage_checkpoint import batch_done, record_batch
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +68,7 @@ def normalise_shards(
     elements_changed = 0
 
     for base in bases:
-        if checkpoint_mgr is not None and _all_docs_checkpointed(base, checkpoint_mgr):
+        if batch_done(base, checkpoint_mgr, normalised_text_path_for(base)):
             logger.info("normalise_shards: skipping %s (all docs checkpointed)", base.stem)
             continue
 
@@ -79,15 +79,7 @@ def normalise_shards(
         elements_normalised += len(rows)
         elements_changed += n_changed
 
-        if checkpoint_mgr is not None:
-            doc_ids = _doc_ids(base)
-            if doc_ids:
-                checkpoint_mgr.update(
-                    doc_ids=doc_ids,
-                    succeeded=len(doc_ids),
-                    failed=0,
-                    batch_num=int(base.stem.replace("batch-", "") or 0),
-                )
+        record_batch(base, checkpoint_mgr)
 
         logger.info(
             "normalise_shards: %s normalised %d elements (%d changed)",
@@ -124,20 +116,6 @@ def _normalise_batch(
                 "n_changes": n,
             })
     return rows, n_changed
-
-
-def _doc_ids(base_path: Path) -> list[str]:
-    try:
-        return list(read_manifest(base_path).column("doc_id").to_pylist())
-    except Exception:
-        return []
-
-
-def _all_docs_checkpointed(base_path: Path, mgr: CheckpointManager) -> bool:
-    if not normalised_text_path_for(base_path).exists():
-        return False
-    doc_ids = _doc_ids(base_path)
-    return bool(doc_ids) and all(d in mgr.state.processed_ids for d in doc_ids)
 
 
 __all__ = ["NormaliseStageResult", "normalise_shards"]

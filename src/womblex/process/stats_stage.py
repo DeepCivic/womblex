@@ -43,7 +43,7 @@ from womblex.process.stats_vocab import Measure, Vocabulary, load_vocabulary
 from womblex.process.text_overlay import apply_overlay, load_overlay, require_overlays
 from womblex.store.checkpoint import CheckpointManager
 from womblex.store.money_output import quantise
-from womblex.store.output import read_manifest
+from womblex.store.stage_checkpoint import batch_done, record_batch
 from womblex.store.stats_output import STAT_SPANS_SCHEMA, stat_spans_path_for, write_stat_spans
 
 logger = logging.getLogger(__name__)
@@ -127,7 +127,7 @@ def stats_shards(
 
     batches = spans = figures = 0
     for base in bases:
-        if checkpoint_mgr is not None and _all_docs_checkpointed(base, checkpoint_mgr):
+        if batch_done(base, checkpoint_mgr, stat_spans_path_for(base)):
             logger.info("stats_shards: skipping %s (all docs checkpointed)", base.stem)
             continue
         rows = _annotate_batch(base, config, vocab, layer)
@@ -135,11 +135,7 @@ def stats_shards(
         batches += 1
         spans += len(rows)
         figures += sum(1 for r in rows if r["kind"] == "figure")
-        if checkpoint_mgr is not None and (doc_ids := _doc_ids(base)):
-            checkpoint_mgr.update(
-                doc_ids=doc_ids, succeeded=len(doc_ids), failed=0,
-                batch_num=int(base.stem.replace("batch-", "") or 0),
-            )
+        record_batch(base, checkpoint_mgr)
         logger.info("stats_shards: %s wrote %d spans", base.stem, len(rows))
     return StatsStageResult(batches, spans, figures)
 
@@ -313,20 +309,6 @@ def _row(
         "context": context,
     })
     return row
-
-
-def _doc_ids(base_path: Path) -> list[str]:
-    try:
-        return list(read_manifest(base_path).column("doc_id").to_pylist())
-    except Exception:
-        return []
-
-
-def _all_docs_checkpointed(base_path: Path, mgr: CheckpointManager) -> bool:
-    if not stat_spans_path_for(base_path).exists():
-        return False
-    doc_ids = _doc_ids(base_path)
-    return bool(doc_ids) and all(d in mgr.state.processed_ids for d in doc_ids)
 
 
 __all__ = ["StatsStageResult", "stats_shards"]
