@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -183,11 +184,15 @@ class CheckpointManager:
         return self.state
 
     def save(self) -> None:
-        """Save current checkpoint state."""
+        """Save current checkpoint state, replacing the file whole: an interrupted save leaves the last one."""
         self.checkpoint_dir.mkdir(parents=True, exist_ok=True)
         self.state.updated_at = datetime.now(UTC).isoformat()
-        with open(self.checkpoint_file, "w") as f:
+        partial = self.checkpoint_file.with_name(self.checkpoint_file.name + ".partial")
+        with open(partial, "w") as f:
             json.dump(self.state.to_dict(), f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(partial, self.checkpoint_file)
         logger.debug("Saved checkpoint: %d processed", self.state.total_processed)
 
     def update(

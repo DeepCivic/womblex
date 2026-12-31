@@ -15,6 +15,8 @@ Entries are terse by design; rationale lives in the PR/commit history.
 - **`spellfix`'s repaired table cells reach a store run.** `*.spellfix_cells.parquet` was not staged in, so `chunk` and `enrich` read the unrepaired cells there.
 - **`pii` no longer masks the wrong characters of a narrative chunk.** A chunk and an enrichment made from different text (a rechunk under another `text_source`, a stale sidecar) were masked by offset, leaving the name in a row labelled `masked`. Each mention is now checked against its own text; a chunk where one does not hold it takes no graph spans and reads `not_masked`.
 - **`pii` masks a table `spellfix` repaired.** The evidence index read the unrepaired cells, so every chunk of such a table counted as out of step and was left `not_masked`.
+- **An interrupted checkpoint save leaves the previous checkpoint**, not a truncated file.
+- `womblex link` and `graph-refresh` pass over a batch `enrich` wrote nothing for, with a warning.
 
 ## [0.7.0] - 2026-12-14
 

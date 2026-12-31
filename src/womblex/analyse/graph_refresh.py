@@ -28,7 +28,7 @@ from pathlib import Path
 
 from womblex.process.chunk_stage import _batch_bases
 from womblex.store.checkpoint import CheckpointManager
-from womblex.store.enrichment_output import read_enrichment_entities
+from womblex.store.enrichment_output import enrichment_entities_path_for, read_enrichment_entities
 from womblex.store.evidence import TABLE_LAYER
 from womblex.store.graph_links_output import read_matching_links, write_graph_links
 from womblex.store.output import chunks_path_for, read_chunks, read_manifest
@@ -73,6 +73,10 @@ def refresh_graph_edges(
             logger.info("refresh_graph_edges: skipping %s (all docs checkpointed, links match)", base.stem)
             continue
 
+        if not enrichment_entities_path_for(base).exists():  # enrich failed for the whole batch
+            logger.warning("refresh_graph_edges: %s has no enrichment, run the enrich stage again — skipping",
+                           base.stem)
+            continue
         entities_table = read_enrichment_entities(base)
         if entities_table.num_rows == 0 or not chunks_path_for(base).exists():
             logger.info(
