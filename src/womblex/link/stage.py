@@ -30,9 +30,7 @@ from womblex.process.chunk_stage import _batch_bases
 from womblex.process.evidence import EvidenceIndexes, stamp_evidence
 from womblex.process.text_overlay import require_overlays
 from womblex.store.checkpoint import CheckpointManager
-from womblex.store.enrichment_output import (
-    read_enrichment_entities,
-)
+from womblex.store.enrichment_output import enrichment_entities_path_for, read_enrichment_entities
 from womblex.store.entity_links_output import entity_links_path_for, write_entity_links
 from womblex.store.evidence import DOCUMENT, SPAN, TABLE_LAYER, evidence
 from womblex.store.output import read_manifest
@@ -72,11 +70,13 @@ def link_shards(
         return LinkStageResult(0, 0, 0, 0)
 
     require_overlays(bases, text_source)
+    from_text = linking_config.candidate_source == "text"
+    if not from_text:
+        bases = _enriched_bases(bases, shard_dir)
     loaded = [(r, load_reference(r)) for r in registers]
     for register, table in loaded:
         logger.info("link_shards: reference %s loaded — %d entities, %d names, %d aliases",
                     register.path, len(table.entities), table.name_count, len(table.aliases))
-    from_text = linking_config.candidate_source == "text"
     linker = _TextLinker(loaded) if from_text else _MentionLinker(loaded, linking_config)
 
     batches_written = 0
@@ -125,6 +125,17 @@ def link_shards(
         total_links=total_links,
         matched_links=matched_links,
     )
+
+
+def _enriched_bases(bases: list[Path], shard_dir: Path) -> list[Path]:
+    """*bases* less those enrich failed for whole, warned about; refused when none was enriched."""
+    enriched = [b for b in bases if enrichment_entities_path_for(b).exists()]
+    if not enriched:
+        raise FileNotFoundError(f"no *.enrichment_entities.parquet in {shard_dir}; run the enrich stage first")
+    if missing := [b.stem for b in bases if b not in enriched]:
+        logger.warning("link_shards: %d batch(es) have no enrichment and are not linked, run the enrich "
+                       "stage again: %s", len(missing), ", ".join(missing))
+    return enriched
 
 
 class _MentionLinker:

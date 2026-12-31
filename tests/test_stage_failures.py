@@ -152,3 +152,21 @@ def test_repaired_table_cells_reach_a_store_run(tmp_path):
 
     assert "certified" in texts["local"][0]
     assert texts["remote"] == texts["local"]
+
+
+def test_a_batch_enrich_failed_for_is_passed_over_by_link_and_graph_refresh(tmp_path, caplog):
+    from tests._shard import contact_shard
+    from womblex.analyse.graph_refresh import refresh_graph_edges
+    from womblex.config import LinkingConfig, ReferenceConfig
+    from womblex.link.stage import link_shards
+
+    contact_shard(tmp_path)
+    assert refresh_graph_edges(tmp_path).batches_written == 0
+    assert "has no enrichment" in caplog.text
+
+    register = tmp_path / "register.csv"
+    register.write_text("id,name\n1,Wombat Pty Ltd\n")
+    config = LinkingConfig(reference=ReferenceConfig(
+        path=register, id_col="id", name_col="name", match_fuzzy_cols=["name"]))
+    with pytest.raises(FileNotFoundError, match="run the enrich stage first"):
+        link_shards(tmp_path, config)

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
+
+import pytest
 
 from womblex.store.checkpoint import CheckpointManager, relpath_key
 
@@ -51,3 +54,17 @@ def test_paths_survive_a_reload_and_drop_clears_them(tmp_path: Path) -> None:
     assert again.filter_unprocessed([pdf], root) == []
     again.drop(["report"])
     assert again.filter_unprocessed([pdf], root) == [pdf]
+
+
+def test_an_interrupted_save_leaves_the_last_checkpoint(tmp_path: Path, monkeypatch) -> None:
+    mgr = CheckpointManager(tmp_path, "d")
+    mgr.update(doc_ids=["a"], succeeded=1, failed=0, batch_num=1)
+
+    def killed(*args: object, **kwargs: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(json, "dump", killed)
+    with pytest.raises(KeyboardInterrupt):
+        mgr.update(doc_ids=["b"], succeeded=1, failed=0, batch_num=2)
+    monkeypatch.undo()
+    assert CheckpointManager(tmp_path, "d").load().processed_ids == {"a"}
