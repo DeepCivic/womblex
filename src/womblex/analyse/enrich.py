@@ -1,4 +1,4 @@
-﻿"""Isaacus enrichment API wrapper, and the enrichment provider seam.
+"""Isaacus enrichment API wrapper, and the enrichment provider seam.
 
 Calls the kanon-2-enricher model to transform extracted document text
 into structured ILGS Documents containing segments, entities, and

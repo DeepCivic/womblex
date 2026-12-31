@@ -6,6 +6,7 @@ import argparse
 import logging
 import os
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 from womblex.cli._shared import (
@@ -46,6 +47,15 @@ def _register_run(p: argparse.ArgumentParser) -> None:
         ),
     )
     add_models_check_argument(p)
+
+
+def _set_aside(shard_dir: Path) -> Path:
+    """Rename *shard_dir* to a dated name beside it, leave an empty one in its place, and return the new name."""
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+    old = shard_dir.with_name(f"{shard_dir.name}.superseded-{stamp}")
+    shard_dir.rename(old)
+    shard_dir.mkdir()
+    return old
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -125,7 +135,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     shard_dir.mkdir(parents=True, exist_ok=True)
     write_omitted(omitted, run_root)
     # Batch logs land in a `logs/` sibling of `documents/`, the same layout the
-    # cloud worker publishes to the store, so `ui/readers.py` reads both by one
+    # cloud worker publishes to the store, so `store/run_logs.py` reads both by one
     # `runs/<run_id>/logs/batch-NNNN.log` convention.
     logs_dir = run_root / "logs"
     cumulative_shard_size = sum(s.stat().st_size for s in shard_dir.glob("*.parquet"))
@@ -184,12 +194,17 @@ def cmd_run(args: argparse.Namespace) -> int:
         logger.info("Resuming: %d documents remaining (next batch=%d)", len(all_files), batch_num_offset + 1)
     else:
         held = len(list(shard_dir.glob("batch-*.elements.parquet")))
-        if held:
+        if held and all_files:
+            # Set aside, never written over: a smaller run would leave the old run's later
+            # batches, and every old stage sidecar, beside the new ones as if they were its own.
+            old = _set_aside(shard_dir)
+            cumulative_shard_size = 0
             logger.warning(
                 "Run %s already holds %d extraction batch(es) and this run was not started "
-                "with --resume: the checkpoint is cleared and every document is extracted "
-                "again. To add new files and skip those already extracted, pass --resume.",
-                run_id, held,
+                "with --resume: they are kept at %s, the checkpoint is cleared and every "
+                "document is extracted again. To add new files and skip those already "
+                "extracted, pass --resume.",
+                run_id, held, old,
             )
         checkpoint_mgr.clear()
 
