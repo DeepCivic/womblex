@@ -182,6 +182,7 @@ womblex/
 │   │   ├── remote.py        # fsspec stage-in/stage-out object-storage adapter for distributed runs
 │   │   ├── remote_manifest.py # A stored run's document table read from an object store; `StoreUnreachable`, `open_store`
 │   │   ├── retention.py     # run_id-based retention policy + describe_run() (doc count, stages, timestamps) + is_safe_run_id (run-root join containment)
+│   │   ├── stage_checkpoint.py # Which batches a downstream stage has finished: `batch_done`, `record_batch`
 │   │   └── checkpoint.py    # Per-stage CheckpointManager — JSON checkpoints for resumable batch runs
 │   ├── cloud/                  # Distributed run support — `womblex enqueue` / `enqueue-stages` / `worker` / `jobs` / `finalize` / `run-stage` / `egress`
 │   │   ├── dbos_app.py         # DBOS wiring — system database URL, queue/workflow names and ids, client

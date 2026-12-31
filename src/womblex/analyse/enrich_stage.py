@@ -78,6 +78,7 @@ from womblex.store.enrichment_output import (
     write_graph_edges_shard,
 )
 from womblex.store.output import chunks_path_for, read_chunks, read_elements, read_manifest
+from womblex.store.stage_checkpoint import batch_done, record_batch
 from womblex.utils.token_packer import (
     TextSegment,
     TokenCounter,
@@ -202,21 +203,12 @@ def enrich_shards(
         batches_written += 1
         docs_enriched += len(results)
 
-        if checkpoint_mgr is not None and doc_ids_by_hash:
-            # Checkpoint every doc EXCEPT those that errored — an errored doc
-            # (transient API/network failure) stays unprocessed so a resume
-            # retries it rather than skipping it forever. The batch's sidecar
-            # is rewritten on that resume.
-            resolved_doc_ids = [
-                doc_id for h, doc_id in doc_ids_by_hash.items() if h not in errored
-            ]
-            if resolved_doc_ids:
-                checkpoint_mgr.update(
-                    doc_ids=resolved_doc_ids,
-                    succeeded=len([h for h, _ in results if h not in errored]),
-                    failed=len(errored),
-                    batch_num=int(base.stem.replace("batch-", "") or 0),
-                )
+        # Every doc EXCEPT those that errored (transient API/network failure): the batch
+        # then stays unfinished, so a resume retries it and rewrites its sidecar.
+        record_batch(
+            base, checkpoint_mgr, errored=errored,
+            succeeded=len([h for h, _ in results if h not in errored]), failed=len(errored),
+        )
 
         logger.info(
             "enrich_shards: %s enriched %d docs, %d table(s)",
@@ -503,12 +495,7 @@ def _all_docs_checkpointed(
         meta = enrichment_meta_path_for(base_path)
         if not meta.exists() or TABLES_ENRICHED_KEY not in (pq.read_schema(str(meta)).metadata or {}):
             return False
-    try:
-        m = read_manifest(base_path)
-    except Exception:
-        return False
-    doc_ids = m.column("doc_id").to_pylist()
-    return bool(doc_ids) and all(d in mgr.state.processed_ids for d in doc_ids)
+    return batch_done(base_path, mgr)
 
 
 __all__ = ["EnrichStageResult", "enrich_shards"]

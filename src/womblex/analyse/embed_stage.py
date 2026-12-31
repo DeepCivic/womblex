@@ -20,7 +20,8 @@ from womblex.config import EmbeddingConfig
 from womblex.process.chunk_stage import _batch_bases
 from womblex.store.checkpoint import CheckpointManager
 from womblex.store.embed_output import embeddings_path_for, write_embeddings
-from womblex.store.output import read_chunks, read_manifest
+from womblex.store.output import read_chunks
+from womblex.store.stage_checkpoint import batch_done, record_batch
 from womblex.utils.token_packer import TokenCounter
 
 logger = logging.getLogger(__name__)
@@ -60,7 +61,7 @@ def embed_shards(
 
     role = role_of(embedding_config.task)
     for base in bases:
-        if checkpoint_mgr is not None and _all_docs_checkpointed(base, checkpoint_mgr):
+        if batch_done(base, checkpoint_mgr, embeddings_path_for(base)):
             logger.info("embed_shards: skipping %s (all docs checkpointed)", base.stem)
             continue
 
@@ -92,15 +93,7 @@ def embed_shards(
         batches_written += 1
         chunks_embedded += len(rows)
 
-        if checkpoint_mgr is not None:
-            doc_ids = _doc_ids(base)
-            if doc_ids:
-                checkpoint_mgr.update(
-                    doc_ids=doc_ids,
-                    succeeded=len(rows),
-                    failed=0,
-                    batch_num=int(base.stem.replace("batch-", "") or 0),
-                )
+        record_batch(base, checkpoint_mgr, succeeded=len(rows))
 
         logger.info("embed_shards: %s embedded %d chunks", base.stem, len(rows))
 
@@ -142,20 +135,6 @@ def _chunk_rows(base_path: Path) -> list[dict]:
     if table.num_rows == 0:
         return []
     return [r for r in table.to_pylist() if (r["text"] or "").strip()]
-
-
-def _doc_ids(base_path: Path) -> list[str]:
-    try:
-        return list(read_manifest(base_path).column("doc_id").to_pylist())
-    except Exception:
-        return []
-
-
-def _all_docs_checkpointed(base_path: Path, mgr: CheckpointManager) -> bool:
-    if not embeddings_path_for(base_path).exists():
-        return False
-    doc_ids = _doc_ids(base_path)
-    return bool(doc_ids) and all(d in mgr.state.processed_ids for d in doc_ids)
 
 
 __all__ = ["EmbedStageResult", "embed_shards"]

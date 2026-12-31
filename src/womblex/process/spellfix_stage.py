@@ -24,7 +24,6 @@ from womblex.config import SpellfixConfig
 from womblex.ingest.elements import TEXT_KINDS
 from womblex.process.chunk_stage import _batch_bases, _load_elements
 from womblex.store.checkpoint import CheckpointManager
-from womblex.store.output import read_manifest
 from womblex.store.spellfix_output import (
     spellfix_cells_path_for,
     spellfix_text_path_for,
@@ -32,6 +31,7 @@ from womblex.store.spellfix_output import (
     write_spellfix_corrections,
     write_spellfix_text,
 )
+from womblex.store.stage_checkpoint import batch_done, record_batch
 
 logger = logging.getLogger(__name__)
 
@@ -74,7 +74,8 @@ def spellfix_shards(
     corrections_applied = 0
 
     for base in bases:
-        if checkpoint_mgr is not None and _all_docs_checkpointed(base, checkpoint_mgr):
+        # A batch with no cell overlay was repaired before cells were covered, so it is repaired again.
+        if batch_done(base, checkpoint_mgr, spellfix_text_path_for(base), spellfix_cells_path_for(base)):
             logger.info("spellfix_shards: skipping %s (all docs checkpointed)", base.stem)
             continue
 
@@ -87,15 +88,7 @@ def spellfix_shards(
         elements_repaired += n_changed
         corrections_applied += len(audit_rows)
 
-        if checkpoint_mgr is not None:
-            doc_ids = _doc_ids(base)
-            if doc_ids:
-                checkpoint_mgr.update(
-                    doc_ids=doc_ids,
-                    succeeded=len(doc_ids),
-                    failed=0,
-                    batch_num=int(base.stem.replace("batch-", "") or 0),
-                )
+        record_batch(base, checkpoint_mgr)
 
         logger.info(
             "spellfix_shards: %s repaired %d elements (%d corrections), %d table cells",
@@ -179,20 +172,6 @@ def _repair_batch(
                     "method": fix.method,
                 })
     return text_rows, audit_rows, n_changed, cell_rows
-
-
-def _doc_ids(base_path: Path) -> list[str]:
-    try:
-        return list(read_manifest(base_path).column("doc_id").to_pylist())
-    except Exception:
-        return []
-
-
-def _all_docs_checkpointed(base_path: Path, mgr: CheckpointManager) -> bool:
-    if not spellfix_text_path_for(base_path).exists() or not spellfix_cells_path_for(base_path).exists():
-        return False  # no cell overlay: repaired before cells were covered, so repair again
-    doc_ids = _doc_ids(base_path)
-    return bool(doc_ids) and all(d in mgr.state.processed_ids for d in doc_ids)
 
 
 __all__ = ["SpellfixStageResult", "spellfix_shards"]

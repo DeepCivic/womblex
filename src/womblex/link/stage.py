@@ -33,7 +33,7 @@ from womblex.store.checkpoint import CheckpointManager
 from womblex.store.enrichment_output import enrichment_entities_path_for, read_enrichment_entities
 from womblex.store.entity_links_output import entity_links_path_for, write_entity_links
 from womblex.store.evidence import DOCUMENT, SPAN, TABLE_LAYER, evidence
-from womblex.store.output import read_manifest
+from womblex.store.stage_checkpoint import batch_docs, batch_done, record_batch
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +85,7 @@ def link_shards(
     matched_links = 0
 
     for base in bases:
-        if checkpoint_mgr is not None and _all_docs_checkpointed(base, checkpoint_mgr):
+        if batch_done(base, checkpoint_mgr, entity_links_path_for(base)):
             logger.info("link_shards: skipping %s (all docs checkpointed)", base.stem)
             continue
 
@@ -106,15 +106,7 @@ def link_shards(
         batches_written += 1
         docs_linked += linked_now
 
-        if checkpoint_mgr is not None:
-            doc_ids = _doc_ids(base)
-            if doc_ids:
-                checkpoint_mgr.update(
-                    doc_ids=doc_ids,
-                    succeeded=linked_now,
-                    failed=len(doc_ids) - linked_now,
-                    batch_num=int(base.stem.replace("batch-", "") or 0),
-                )
+        record_batch(base, checkpoint_mgr, succeeded=linked_now, failed=len(batch_docs(base)) - linked_now)
 
         logger.info("link_shards: %s wrote %d link rows (%d docs linked)",
                     base.stem, len(rows), linked_now)
@@ -279,20 +271,6 @@ def _link_to_row(source_hash: str, link: Link, indexes: EvidenceIndexes) -> dict
 # ---------------------------------------------------------------------------
 # Checkpoint helpers
 # ---------------------------------------------------------------------------
-
-
-def _doc_ids(base_path: Path) -> list[str]:
-    try:
-        return list(read_manifest(base_path).column("doc_id").to_pylist())
-    except Exception:
-        return []
-
-
-def _all_docs_checkpointed(base_path: Path, mgr: CheckpointManager) -> bool:
-    if not entity_links_path_for(base_path).exists():
-        return False
-    doc_ids = _doc_ids(base_path)
-    return bool(doc_ids) and all(d in mgr.state.processed_ids for d in doc_ids)
 
 
 __all__ = ["LinkStageResult", "link_shards"]

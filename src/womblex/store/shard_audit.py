@@ -600,8 +600,7 @@ def reconcile_stage_checkpoint_with_shards(
                         suffix, batch.sidecar_path, archived, e,
                     )
 
-    if dropped:
-        mgr.drop(dropped)
+    mgr.drop(dropped, batches=[b.batch_id for b in bad])
     return dropped
 
 

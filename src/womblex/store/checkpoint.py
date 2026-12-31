@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -54,6 +55,11 @@ class CheckpointState:
     #: shard path, error, and the doc ids and paths left out of the processed
     #: sets so `--resume` re-extracts them. Empty in an older checkpoint.
     failed_batches: list[dict] = field(default_factory=list)
+    #: A downstream stage's finished batches: stem -> digest of the documents it held
+    #: (`store/stage_checkpoint.py`). Empty for extraction, which resumes by path.
+    finished_batches: dict[str, str] = field(default_factory=dict)
+    #: The ids a checkpoint older than ``finished_batches`` held, still honoured by its stage.
+    legacy_ids: set[str] = field(default_factory=set)
 
     def to_dict(self) -> dict:
         return {
@@ -66,6 +72,8 @@ class CheckpointState:
             "started_at": self.started_at,
             "updated_at": self.updated_at,
             "failed_batches": self.failed_batches,
+            "finished_batches": self.finished_batches,
+            "legacy_ids": sorted(self.legacy_ids),
         }
 
     @classmethod
@@ -83,6 +91,9 @@ class CheckpointState:
             started_at=data.get("started_at") or "",
             updated_at=data.get("updated_at") or "",
             failed_batches=list(data.get("failed_batches") or []),
+            finished_batches=dict(data.get("finished_batches") or {}),
+            legacy_ids=set(data.get("legacy_ids") or []) if "finished_batches" in data
+            else set(data.get("processed_ids", [])),
         )
 
 
@@ -225,8 +236,8 @@ class CheckpointManager:
         self.state.last_batch = batch_num
         self.save()
 
-    def drop(self, doc_ids: list[str] | set[str]) -> None:
-        """Remove ``doc_ids`` from the processed set and save.
+    def drop(self, doc_ids: list[str] | set[str], *, batches: Collection[str] = ()) -> None:
+        """Remove ``doc_ids`` from the processed set, and *batches* from the finished ones, and save.
 
         ``last_batch`` is intentionally left alone — batch numbers are
         identifiers, not array slots. Re-extracted docs land in new
@@ -237,10 +248,12 @@ class CheckpointManager:
         or failed (the manifest knows but it's the thing we're dropping
         because of). Counters are observability, not load-bearing.
         """
-        to_drop = set(doc_ids) & self.state.processed_ids
-        if not to_drop:
+        unfinished = [self.state.finished_batches.pop(stem, None) for stem in batches]
+        to_drop = set(doc_ids) & (self.state.processed_ids | self.state.legacy_ids)
+        if not to_drop and not any(unfinished):
             return
         self.state.processed_ids.difference_update(to_drop)
+        self.state.legacy_ids.difference_update(to_drop)
         # A path shares its doc_id's stem; dropping by stem re-extracts a
         # same-stem sibling too, which is safer than leaving one unextracted.
         self.state.processed_paths = {
