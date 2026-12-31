@@ -420,6 +420,28 @@ class TestCmdRunRunIdLayout:
         # different content it would almost certainly differ in size)
         assert (run_dir / "batch-0001.elements.parquet").stat().st_size == b1_size_before
 
+    def test_a_fresh_run_sets_the_runs_old_batches_aside(self, tmp_path: Path) -> None:
+        """Two documents, then one, under one run id: the second run's output holds only its own."""
+        input_root = tmp_path / "in"
+        input_root.mkdir()
+        for i in range(2):
+            shutil.copy(_CSV_FILE, input_root / f"doc-{i:02d}.csv")
+        cfg = _write_minimal_config(tmp_path, input_root)
+        args = {"config": cfg, "resume": False, "limit": None, "skip": 0, "batch_size": 1, "run_id": "run-test"}
+        assert cmd_run(argparse.Namespace(**args)) == 0
+        run_root = tmp_path / "out" / "run-test"
+        (run_root / "documents" / "batch-0001.chunks.parquet").write_bytes(b"an old stage's sidecar")
+
+        assert cmd_run(argparse.Namespace(**{**args, "limit": 1})) == 0
+
+        held = {p.name.split(".", 1)[0] for p in (run_root / "documents").iterdir()}
+        assert held == {"batch-0001"} and not (run_root / "documents" / "batch-0001.chunks.parquet").exists()
+        import pyarrow.parquet as pq
+
+        assert pq.read_table(str(run_root / "manifest.parquet")).num_rows == 1
+        (old,) = run_root.glob("documents.superseded-*")
+        assert (old / "batch-0002.elements.parquet").exists() and (old / "batch-0001.chunks.parquet").exists()
+
     def test_retention_rolling_purges_old_run(self, tmp_path: Path) -> None:
 
         input_root = tmp_path / "in"

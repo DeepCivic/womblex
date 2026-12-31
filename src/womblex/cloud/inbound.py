@@ -19,6 +19,7 @@ import io
 import json
 import logging
 import os
+import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -101,6 +102,11 @@ def _event(raw: bytes) -> tuple[dict[str, Any], str, str] | None:
     return payload, event, event_id
 
 
+#: An object store has no append, so an acknowledgement rewrites its record; two at once would lose
+#: one. `womblex serve` is one process, whose request threads this holds apart.
+_ACKNOWLEDGING = threading.Lock()
+
+
 def acknowledge_delivery(
     settings: DeploymentSettings, stored: StoredWorkflow, payload: dict[str, Any], event_id: str, hook: str = "",
 ) -> Answer:
@@ -116,21 +122,22 @@ def acknowledge_delivery(
         return refuse(400, "bad_event", "delivery_received names a `destination` and an integer `seq`")
     run = f"runs/{stored.run_id}"
     store = RemoteStore.from_uri(settings.store_uri or "", explicit=settings.store_options)
-    latest = f"{run}/{delivery_key(dest)}"
-    record: dict[str, Any] | None = None
-    key = latest
-    if store.exists(latest):
-        record = json.loads(store.read_text(latest))
-    if record is None or seq_of(record) != seq:
-        key = f"{run}/{earlier_key(dest, seq)}"
-        record = json.loads(store.read_text(key)) if store.exists(key) else None
-    if record is None:
-        return refuse(409, "unknown_delivery", f"no delivery record for {dest!r} with seq {seq}")
-    acks = record.setdefault("acknowledgements", [])
-    if not any(a.get("event_id") == event_id and a.get("hook", hook) == hook for a in acks):
-        acks.append({"event_id": event_id, "hook": hook, "at": datetime.now(UTC).isoformat(timespec="seconds"),
-                     "detail": payload.get("detail")})
-        store.write_stream(io.BytesIO(dump_delivery(record).encode()), key)
+    with _ACKNOWLEDGING:
+        latest = f"{run}/{delivery_key(dest)}"
+        record: dict[str, Any] | None = None
+        key = latest
+        if store.exists(latest):
+            record = json.loads(store.read_text(latest))
+        if record is None or seq_of(record) != seq:
+            key = f"{run}/{earlier_key(dest, seq)}"
+            record = json.loads(store.read_text(key)) if store.exists(key) else None
+        if record is None:
+            return refuse(409, "unknown_delivery", f"no delivery record for {dest!r} with seq {seq}")
+        acks = record.setdefault("acknowledgements", [])
+        if not any(a.get("event_id") == event_id and a.get("hook", hook) == hook for a in acks):
+            acks.append({"event_id": event_id, "hook": hook, "at": datetime.now(UTC).isoformat(timespec="seconds"),
+                         "detail": payload.get("detail")})
+            store.write_stream(io.BytesIO(dump_delivery(record).encode()), key)
     return Answer(202, {"status": "accepted", "destination": dest, "seq": seq})
 
 

@@ -17,6 +17,8 @@ Entries are terse by design; rationale lives in the PR/commit history.
 - **`pii` masks a table `spellfix` repaired.** The evidence index read the unrepaired cells, so every chunk of such a table counted as out of step and was left `not_masked`.
 - **Resuming a stage no longer skips a batch because another holds a file of the same name.** Stage checkpoints were matched by file stem, so `report.pdf` finishing marked `report.docx`'s batch finished and it was never processed. A batch is now recorded with a digest of its documents; older checkpoints still resume without repeating work.
 - **An interrupted checkpoint save leaves the previous checkpoint**, not a truncated file.
+- **A fresh `womblex run` into an existing run id no longer mixes two runs.** The old run's later batches and its stage sidecars stayed beside the new ones and were read as the new run's. The old `documents/` is now kept as `documents.superseded-<UTC time>`.
+- Two delivery acknowledgements arriving together are both recorded.
 - `womblex link` and `graph-refresh` pass over a batch `enrich` wrote nothing for, with a warning.
 
 ## [0.7.0] - 2026-12-14

@@ -212,6 +212,32 @@ def test_an_acknowledgement_handled_again_is_not_appended_twice(hooks, fleet) ->
     assert [(a["event_id"], a["hook"]) for a in acks] == [("d1", "crm")]
 
 
+def test_acknowledgements_arriving_together_are_all_kept(tmp_path, monkeypatch) -> None:
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+
+    from womblex.cloud.deployment import DeploymentSettings
+    from womblex.cloud.inbound import acknowledge_delivery
+    from womblex.store.remote import RemoteStore
+
+    record = tmp_path / "runs/c1/deliveries/archive.json"
+    record.parent.mkdir(parents=True)
+    record.write_text(json.dumps({"destination": "archive", "seq": 1}))
+    read = RemoteStore.read_text
+    monkeypatch.setattr(RemoteStore, "read_text", lambda self, key: (read(self, key), time.sleep(0.05))[0])
+    settings = DeploymentSettings(output_root=None, store_uri=str(tmp_path), db_dsn=None)
+
+    def acknowledge(event_id: str) -> int:
+        payload = {"destination": "archive", "seq": 1}
+        return acknowledge_delivery(settings, SimpleNamespace(run_id="c1"), payload, event_id, "crm").status
+
+    ids = ["d1", "d2", "d3", "d4"]
+    with ThreadPoolExecutor(4) as pool:
+        assert list(pool.map(acknowledge, ids)) == [202] * 4
+    assert sorted(a["event_id"] for a in json.loads(record.read_text())["acknowledgements"]) == ids
+
+
 def test_a_key_unset_on_this_host_is_logged_for_the_operator(hooks, monkeypatch, caplog) -> None:
     monkeypatch.delenv("CRM_KEY")
     assert send(hooks, {"event": "documents_added", "event_id": "e1"}).json()["code"] == "bad_signature"
