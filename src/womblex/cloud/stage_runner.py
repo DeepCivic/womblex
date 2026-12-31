@@ -354,7 +354,7 @@ def _run_unit(
         except StageDocumentsFailed as e:
             if e.partial:
                 mark_incomplete(store, shard_prefix, contract.name, stems, str(e))
-                _publish(contract, config, store, shard_prefix, stems, documents)
+                e.published = _publish(contract, config, store, shard_prefix, stems, documents)
             raise
         published = _publish(contract, config, store, shard_prefix, stems, documents)
         if contract.mutation is MutationMode.SIDECAR:

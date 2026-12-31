@@ -75,3 +75,17 @@ def test_a_checkpoint_older_than_batches_is_still_honoured(tmp_path):
 
     resumed.drop(["a"], batches=["batch-0002"])
     assert not batch_done(done, resumed, _out(done)) and not batch_done(new, resumed, _out(new))
+
+
+def test_an_older_checkpoint_does_not_answer_for_a_batch_run_since(tmp_path):
+    """A batch run again under an older checkpoint, with a failure or over new documents, is judged by that run."""
+    base = _batch(tmp_path, 1, {"h1": "a", "h2": "b"})
+    mgr = _mgr(tmp_path)
+    mgr.state.legacy_ids = {"a", "b"}
+    record_batch(base, mgr, succeeded=1, failed=1, errored={"h2"})
+    assert not batch_done(base, _mgr(tmp_path), _out(base))
+
+    record_batch(base, mgr)
+    assert batch_done(base, _mgr(tmp_path), _out(base))
+    _batch(tmp_path, 1, {"h1-new": "a", "h2": "b"})
+    assert not batch_done(base, _mgr(tmp_path), _out(base))

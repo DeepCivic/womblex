@@ -259,7 +259,6 @@ class EvidenceIndexes:
             self._cache[key] = EvidenceIndex(elems, layer, self._repaired_tables(source_hash, elems, layer))
         return self._cache[key]
 
-
     def _repaired_tables(self, source_hash: str, elems: list[Element], layer: str) -> list[TableText] | None:
         """The table markdowns with *layer*'s repaired cells; ``None`` where they are the elements' own."""
         if not self._cells or layer != self.text_source:

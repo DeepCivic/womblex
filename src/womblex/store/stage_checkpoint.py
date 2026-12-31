@@ -6,7 +6,8 @@ its sidecars exist and the checkpoint holds its stem with the digest of the docu
 finishing one would read as finishing the other's batch.
 
 A checkpoint written before batches were recorded is still honoured by ``doc_id``, so resuming an
-older run does not repeat (or pay again for) what it finished.
+older run does not repeat (or pay again for) what it finished. Once a batch has an entry of its own, the
+entry alone decides.
 """
 
 from __future__ import annotations
@@ -44,8 +45,9 @@ def batch_done(base_path: Path, mgr: CheckpointManager | None, *sidecars: Path) 
     docs = batch_docs(base_path)
     if not docs:
         return False
-    if mgr.state.finished_batches.get(base_path.stem) == _digest(docs):
-        return True
+    recorded = mgr.state.finished_batches.get(base_path.stem)
+    if recorded is not None:
+        return recorded == _digest(docs)
     return all(doc_id in mgr.state.legacy_ids for _, doc_id in docs)
 
 
@@ -60,10 +62,8 @@ def record_batch(
     """
     if mgr is None or not (docs := batch_docs(base_path)):
         return
-    if errored:
-        mgr.state.finished_batches.pop(base_path.stem, None)
-    else:
-        mgr.state.finished_batches[base_path.stem] = _digest(docs)
+    # No digest, not no entry: an older checkpoint's ids would otherwise still answer for the batch.
+    mgr.state.finished_batches[base_path.stem] = "" if errored else _digest(docs)
     done = [doc_id for h, doc_id in docs if h not in errored]
     mgr.update(
         doc_ids=done, succeeded=len(docs) if succeeded is None else succeeded, failed=failed,
