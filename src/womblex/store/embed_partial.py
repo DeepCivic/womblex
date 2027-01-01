@@ -2,10 +2,10 @@
 
 A batch's `*.embeddings.parquet` is written only when every request for it succeeded. Until then each
 answered request is kept as one file, `<run>/partial/embed/<batch>/<key>.npy`, where the key is a digest
-of the embedding settings and the request's own texts: a retry sends only the requests with no file, and
-a changed chunk or setting never picks up a stale vector. It sits outside `documents/`, in the object
-store on a store run, since a fleet retry starts in an empty directory. The batch's files are removed
-once its sidecar is written (on a store run, published).
+of the embedding settings, the server's address and the request's own texts: a retry sends only the
+requests with no file, and a changed chunk, setting or server never picks up a stale vector. It sits outside
+`documents/`, in the object store on a store run, since a fleet retry starts in an empty directory. The
+batch's files are removed once its sidecar is written (on a store run, published).
 
 Keeping them is a saving, never a condition: a file that cannot be written or read costs a request,
 not the batch.
@@ -29,7 +29,7 @@ PARTIAL_DIRNAME = "partial"
 
 
 def request_key(settings: str, texts: list[str]) -> str:
-    """The digest of one request: *settings* (the embedding config, serialised) and its *texts*."""
+    """The digest of one request: *settings* (the embedding config and server address) and its *texts*."""
     return hashlib.sha256(json.dumps([settings, texts]).encode()).hexdigest()
 
 

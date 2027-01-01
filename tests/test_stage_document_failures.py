@@ -100,6 +100,14 @@ def test_a_store_unit_is_published_incomplete_or_not_at_all(stage, docs, config,
     assert not incomplete_units(store, PREFIX, stage)
 
 
+def test_link_counts_a_document_with_nothing_to_link_as_done(docs, config, broken):
+    """One failure beside a document with no text is not "every document failed"."""
+    build_shard(docs, [element(0, "paragraph", source_hash="bad", text="Dunkeld Council."),
+                       element(0, "image", source_hash="photo", text="")])
+    result = link_shards(docs, config.linking)
+    assert (result.batches_written, result.docs_failed, result.batches_failed) == (1, 1, 0)
+
+
 def test_the_command_exits_1_while_a_document_fails(docs, broken):
     args = argparse.Namespace(
         shards=docs, config=None, checkpoint_dir=None, dataset="t", no_resume=False, no_verify_resume=False,

@@ -61,6 +61,9 @@ def embed_shards(
         return EmbedStageResult(0, 0)
     bases = chunked_bases(bases, "embed_shards")
     kept = partials or EmbedPartials.local(shard_dir)
+    # The address too: an `openai-compatible` server is named by the environment, not the config, and
+    # another server's vectors for the same model name are not comparable.
+    settings = f"{embedding_config.model_dump_json()} {getattr(client, 'base_url', '')}"
 
     provider = make_embedding_provider(embedding_config, client)
     per_request = provider.limits.max_texts_per_request
@@ -81,7 +84,7 @@ def embed_shards(
             try:
                 vectors = _embed_batch(
                     texts, per_request, lambda t: embed_with_role(provider, t, role),
-                    kept, base.stem, embedding_config.model_dump_json(),
+                    kept, base.stem, settings,
                 )
             except Exception as e:  # leave the batch for retry; an empty sidecar would read as done
                 logger.error("embed_shards: embedding failed for %s, no sidecar written: %s", base.stem, e)

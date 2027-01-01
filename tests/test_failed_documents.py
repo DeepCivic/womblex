@@ -21,6 +21,7 @@ from womblex.process.chunk_stage import chunk_shards
 from womblex.store.manifest_rows import UNREADABLE_METHOD, unreadable_hash
 from womblex.store.output import read_manifest, verify_shard_persistence
 from womblex.store.run_manifest import write_run_manifest
+from womblex.store.run_stamp import workflow_context
 from womblex.store.source_provenance import IngestProvenance
 from womblex.store.source_resolver import (
     HASH_BASIS_FILE_BYTES,
@@ -112,8 +113,9 @@ def test_a_failure_after_the_bytes_were_read_keeps_its_file_hash_and_is_not_mark
 
 def test_an_unreadable_file_in_two_firings_has_two_hashes_in_one_chain(corpus: Path, tmp_path: Path):
     shards = tmp_path / "documents"
-    _batch(corpus, shards, 1, tmp_path)
-    _batch(corpus, shards, 2, tmp_path)
+    for batch_num in (1, 2):
+        with workflow_context("digest", "wf", {}):  # as a firing writes its batches
+            _batch(corpus, shards, batch_num, tmp_path)
 
     manifest = pq.read_table(str(write_run_manifest(shards))).to_pylist()
     chain = [r for r in manifest if r["source_relpath"] == "vanished.pdf"]

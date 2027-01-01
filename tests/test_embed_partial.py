@@ -24,7 +24,8 @@ KEPT = "partial/embed/batch-0001"
 class _Client:
     """Embeds each text to a vector of its own, failing the call numbered *fail_on*."""
 
-    def __init__(self, fail_on: int = 0) -> None:
+    def __init__(self, fail_on: int = 0, base_url: str = "http://a:1/v1/") -> None:
+        self.base_url = base_url
         self.sent: list[list[str]] = []
         self._fail_on = fail_on
         self.embeddings = SimpleNamespace(create=self._create)
@@ -77,11 +78,16 @@ def test_a_retry_sends_only_the_requests_that_were_not_answered(docs: Path, tmp_
     assert resumed == _vectors(docs)  # the same values as a run that never failed
 
 
-def test_changed_chunks_or_settings_are_asked_for_again(docs: Path):
+def test_changed_chunks_settings_or_server_are_asked_for_again(docs: Path):
     embed_shards(docs, EmbeddingConfig(), client=_Client(fail_on=3))
     other = _Client()
     embed_shards(docs, EmbeddingConfig(task="retrieval/query"), client=other)
     assert len(other.sent) == 3
+
+    embed_shards(docs, EmbeddingConfig(), client=_Client(fail_on=3))
+    moved = _Client(base_url="http://a:2/v1/")  # the same host and model name, another server
+    embed_shards(docs, EmbeddingConfig(), client=moved)
+    assert len(moved.sent) == 3
 
     embed_shards(docs, EmbeddingConfig(), client=_Client(fail_on=3))
     _write_chunks(docs, "reworded {}")

@@ -116,6 +116,9 @@ def test_a_failed_document_exits_1_and_resume_tries_it_again(tmp_path: Path) -> 
     assert record is not None and record["inputs"]["statuses"] == {"completed": 2}
     assert cmd_run(_args(cfg, resume=True)) == 0  # nothing left
 
+    next((tmp_path / "out" / "r" / "documents").glob("*._manifest.parquet")).write_bytes(b"torn")
+    assert cmd_run(_args(cfg, resume=True)) == 1  # nothing left, but a batch cannot say what it held
+
 
 def test_a_partial_document_exits_1_and_is_not_extracted_twice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from womblex.ingest.extract import ExtractionResult
@@ -129,5 +132,43 @@ def test_a_partial_document_exits_1_and_is_not_extracted_twice(tmp_path: Path, m
     cfg = _config(tmp_path, input_root)
 
     assert cmd_run(_args(cfg)) == 1
-    assert cmd_run(_args(cfg, resume=True)) == 0
+    assert cmd_run(_args(cfg, resume=True)) == 1  # nothing to extract, and the run still lacks the pages
     assert not (tmp_path / "out" / "r" / "documents" / "batch-0002._manifest.parquet").exists()
+
+    monkeypatch.setattr(extract, "extract_text", lambda *_a, **_k: [ExtractionResult(method="t")])
+    shutil.copy(REGISTER_CSV, input_root / "b.csv")
+    assert cmd_run(_args(cfg, resume=True)) == 1  # the new file is read, the old one is as it was
+
+
+def test_a_retry_of_an_unreadable_file_leaves_one_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from womblex.operations import extract
+    from womblex.store import manifest_rows
+
+    def locked(path, *args, **kwargs):  # what a permission-denied file does on open
+        if Path(path).name == "a.csv":
+            raise PermissionError(13, "Permission denied", str(path))
+        return open(path, *args, **kwargs)
+
+    def unreadable(*_a, **_k):
+        raise PermissionError(13, "Permission denied")
+
+    input_root = tmp_path / "in"
+    input_root.mkdir()
+    shutil.copy(REGISTER_CSV, input_root / "a.csv")
+    cfg = _config(tmp_path, input_root)
+    manifest = tmp_path / "out" / "r" / "manifest.parquet"
+
+    def rows() -> list[tuple]:
+        return [(r["status"], r["extraction_method"] == "unreadable", r["replaces"], r["is_current"])
+                for r in pq.read_table(str(manifest)).to_pylist()]
+
+    with monkeypatch.context() as mp:
+        mp.setattr(manifest_rows, "open", locked, raising=False)
+        mp.setattr(extract, "extract_text", unreadable)
+        assert cmd_run(_args(cfg)) == 1
+        assert cmd_run(_args(cfg, resume=True)) == 1
+        assert rows() == [("error", True, None, True)]  # tried twice, one document
+    assert cmd_run(_args(cfg, resume=True)) == 0
+    assert rows() == [("completed", False, None, True)]  # and no earlier version for it to replace
+    record = read_run_record(manifest)
+    assert record is not None and record["inputs"]["statuses"] == {"completed": 1}

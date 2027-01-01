@@ -59,6 +59,25 @@ def _set_aside(shard_dir: Path) -> Path:
     return old
 
 
+def _report_unfinished(shard_dir: Path) -> int:
+    """The exit code for the documents the run holds, whichever invocation left them: 1, saying what
+    is missing, when any is failed or partial."""
+    from womblex.store.run_manifest import run_documents
+
+    try:
+        table = run_documents(shard_dir)
+    except Exception as e:  # a torn batch manifest: what it held cannot be vouched for
+        logger.error("The run's batch manifests are not all readable: %s", e)
+        return 1
+    statuses = [s for s, current in zip(*(table.column(c).to_pylist() for c in ("status", "is_current"))) if current]
+    if failed := statuses.count("error"):
+        logger.error("%d document(s) failed (`error` in the manifest says why); --resume tries them again", failed)
+    if partial := statuses.count("partial"):
+        logger.error("%d document(s) are missing pages (`partial` in the manifest, `error` names the pages); "
+                     "--resume does not extract them again, a new run does", partial)
+    return 1 if failed or partial else 0
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     """Run the extraction pipeline from a config file.
 
@@ -211,7 +230,7 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     if not all_files:
         logger.info("All documents already processed")
-        return 0
+        return _report_unfinished(shard_dir)
 
     # Declared once for the run: every batch stamps the same root, so a shard
     # copied out of the run still names the corpus it was extracted from.
@@ -329,13 +348,8 @@ def cmd_run(args: argparse.Namespace) -> int:
             "%d batch(es) failed the shard integrity check (listed in the run record's "
             "`partial`): %s", len(integrity_failures), "; ".join(integrity_failures),
         )
-    if total_failed:
-        logger.error("%d document(s) failed (`error` in the manifest says why); --resume tries them again",
-                     total_failed)
-    if total_partial:
-        logger.error("%d document(s) are missing pages (`partial` in the manifest, `error` names the pages); "
-                     "--resume does not extract them again, a new run does", total_partial)
-    return 1 if integrity_failures or total_failed or total_partial else 0
+    unfinished = _report_unfinished(shard_dir)
+    return 1 if integrity_failures else unfinished
 
 
 # --- extract -----------------------------------------------------------------

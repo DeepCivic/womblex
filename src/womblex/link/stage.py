@@ -98,7 +98,7 @@ def link_shards(
         linked_now = 0
         by_doc, errored = linker.links(base, indexes)
         docs_failed += len(errored)
-        if errored and not by_doc:  # an empty sidecar would read as linked, with nothing found
+        if errored and errored >= set(indexes.source_hashes):  # an empty sidecar would read as linked, with nothing found
             logger.error("link_shards: every document of %s failed; no sidecar written", base.stem)
             batches_failed += 1
             continue
