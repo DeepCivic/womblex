@@ -7,7 +7,7 @@ column-level schemas are in [extraction.md](extraction.md).
 
 ## Contract version
 
-`womblex.contract_version` (currently `3.4`, `store/contract.CONTRACT_VERSION`)
+`womblex.contract_version` (currently `3.5`, `store/contract.CONTRACT_VERSION`)
 is in the footer of every pipeline Parquet and in `egress_manifest.json`. It is
 versioned apart from the package: a release that changes no schema leaves it
 alone.
@@ -118,6 +118,10 @@ files, where it can be recomputed with `store/element_fingerprint.read_shard_ele
 The 3.4 bump added the `stat_spans` file role and `entity_links.match_detail` (null in older files).
 `entity_links.match_method` gains `name_exact` and `ambiguous`, and `candidate_kind` gains `text`,
 all written only under `linking.candidate_source: text`.
+
+The 3.5 bump added the `partial` value of the manifest's `status`: some of the document's pages were not
+read in full. Its elements hold what was read, and `error` names the pages and the reasons. A reader that
+keeps only `completed` rows leaves these documents out; files of older versions record no such loss.
 
 ## Determinism
 

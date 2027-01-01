@@ -46,7 +46,7 @@ def run_redaction(
     mode = config.redaction.mode
 
     for dr in results:
-        if dr.status != "completed" or not dr.extraction:
+        if not dr.extracted or not dr.extraction:
             continue
         if dr.path.suffix.lower() not in {".pdf"}:
             continue

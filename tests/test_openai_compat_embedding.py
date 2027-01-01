@@ -136,7 +136,7 @@ def test_its_deployment_is_handed_the_servers_model_id_not_the_registered_name()
 
 @pytest.fixture
 def base_url(monkeypatch):
-    monkeypatch.setenv("OPENAI_COMPAT_BASE_URL", "https://user:pw@api.vendor.test/v1?token=abc")
+    monkeypatch.setenv("OPENAI_COMPAT_BASE_URL", "https://user:pw@api.vendor.test/v1?token=abc")  # pragma: allowlist secret -- made-up credential
     monkeypatch.delenv("OPENAI_COMPAT_API_KEY", raising=False)
 
 

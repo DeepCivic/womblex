@@ -27,7 +27,7 @@ def _spec(ingest: str, steps: list[str] | None = None):
     return validate_workflow_spec({
         "preset": _PRESET.name, "steps": [{"stage": s} for s in steps or ["normalise"]], "collection": "c1",
         "input_binding": {"store": ingest, "ingest_prefix": "inbox"},
-        "inbound": [{"name": "crm", "secret_env": "CRM_KEY", "events": EVENTS}],
+        "inbound": [{"name": "crm", "secret_env": "CRM_KEY", "events": EVENTS}],  # pragma: allowlist secret -- names a variable, not a key
     })
 
 
@@ -50,7 +50,7 @@ def hooks(fleet, saved_preset, monkeypatch):  # noqa: F811
         store.save("feed", _spec(ingest), owner="alice")
         store.save("lonely", validate_workflow_spec({
             **_spec(str(other)).model_dump(mode="json"), "collection": "c2",
-            "inbound": [{"name": "crm", "secret_env": "CRM_KEY_2", "events": EVENTS}]}))
+            "inbound": [{"name": "crm", "secret_env": "CRM_KEY_2", "events": EVENTS}]}))  # pragma: allowlist secret -- names a variable, not a key
     monkeypatch.setenv("CRM_KEY_2", "k2")
     return TestClient(create_api_app(store_uri=str(store_dir), db_dsn="", registry=None, ingest_uri=ingest))
 
@@ -189,7 +189,7 @@ def test_an_event_left_with_no_outcome_is_handled_again_on_resend(hooks, caplog)
 def test_two_hooks_sending_one_event_id_fire_separately(hooks, fleet, monkeypatch) -> None:  # noqa: F811
     monkeypatch.setenv("ERP_KEY", "erp")
     spec = _spec(fleet[1]).model_dump(mode="json")
-    spec["inbound"].append({"name": "erp", "secret_env": "ERP_KEY", "events": ["documents_added"]})
+    spec["inbound"].append({"name": "erp", "secret_env": "ERP_KEY", "events": ["documents_added"]})  # pragma: allowlist secret -- names a variable, not a key
     with WorkflowStore(None) as store:
         store.save("feed", validate_workflow_spec(spec), owner="alice")
     crm = send(hooks, {"event": "documents_added", "event_id": "e1"}).json()["firing"]

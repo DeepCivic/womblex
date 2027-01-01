@@ -35,7 +35,7 @@ def run_enrichment(
     provider = make_enrichment_provider(enrich_cfg, client)
 
     for dr in results:
-        if dr.status != "completed" or not dr.extraction:
+        if not dr.extracted or not dr.extraction:
             continue
 
         full_text = dr.extraction.full_text

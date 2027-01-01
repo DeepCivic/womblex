@@ -72,6 +72,7 @@ class _PageAccum:
     forms: list[FormField] = field(default_factory=list)
     images: list[ImageData] = field(default_factory=list)
     steps: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)  # why the page was not read in full
 
 
 def _apply_native_page(
@@ -140,10 +141,11 @@ def _apply_native_page(
         return
 
     native_words = page.words(dehyphenate=False)
-    sub_blocks, sub_steps = _ocr_image_regions(
+    sub_blocks, sub_steps, sub_errors = _ocr_image_regions(
         page, native_words, dpi, lang,
         engine=engine, engine_options=engine_options or {},
     )
+    accum.errors.extend(sub_errors)
     if sub_blocks:
         accum.text = native_text + "\n\n" + "\n\n".join(b.text for b in sub_blocks)
         accum.method = "native+ocr"
@@ -170,13 +172,15 @@ def _apply_ocr_page(
         _ocr_page,
     )
 
-    text, conf, steps, native_order, regions, pix_dims = _ocr_page(
+    text, conf, steps, native_order, regions, pix_dims, error = _ocr_page(
         page, dpi, lang, engine, engine_options,
     )
     accum.text = text
     accum.method = "ocr"
     accum.confidence = conf
     accum.steps.extend(steps)
+    if error:
+        accum.errors.append(error)
 
     # Table structure is a region-based concern: LLM/VLM engines resolve
     # reading order natively and emit markdown with no regions, so there is
@@ -411,6 +415,7 @@ def extract_with_plan(
         )
         is_spreadsheet_print = bool(spreadsheet_tables)
 
+    page_errors: dict[int, str] = {}
     for page in doc:
         profile = profiles[page.number]
         accum = _PageAccum(page_number=page.number)
@@ -443,6 +448,8 @@ def extract_with_plan(
         all_elements.extend(page_elements)
         confidences.append(accum.confidence)
         combined_steps.extend(accum.steps)
+        if accum.errors:
+            page_errors[page.number] = "; ".join(dict.fromkeys(accum.errors))
 
     if is_spreadsheet_print:
         # Manifest tables append after all per-page elements; they have no
@@ -470,6 +477,7 @@ def extract_with_plan(
     return ExtractionResult(
         pages=pages,
         elements=all_elements,
+        page_errors=page_errors,
         layout=layout_outcome,
         method=doc_type.value,
         document_metadata=document_metadata,

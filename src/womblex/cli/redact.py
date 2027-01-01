@@ -171,7 +171,7 @@ def _cmd_redact_config(args: argparse.Namespace) -> int:
 
     redacted_count = sum(
         bool(
-            r.status == "completed"
+            r.extracted
             and r.extraction
             and r.extraction.redaction_report
             and r.extraction.redaction_report.total > 0
@@ -179,8 +179,8 @@ def _cmd_redact_config(args: argparse.Namespace) -> int:
         for r in results
     )
     logger.info(
-        "Done: %d ok, %d failed, %d documents with redactions",
-        batch.succeeded, batch.failed, redacted_count,
+        "Done: %d ok, %d partial, %d failed, %d documents with redactions",
+        batch.succeeded, batch.partial, batch.failed, redacted_count,
     )
     return 0
 

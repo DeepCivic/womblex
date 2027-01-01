@@ -57,6 +57,8 @@ class StatsStageResult:
     batches_written: int
     spans_written: int
     figures_written: int
+    docs_failed: int = 0
+    batches_failed: int = 0  # batches whose every document failed: no sidecar written
 
 
 @dataclass
@@ -125,27 +127,34 @@ def stats_shards(
             "periods and cues are written, figures need a measure",
         )
 
-    batches = spans = figures = 0
+    batches = spans = figures = docs_failed = batches_failed = 0
     for base in bases:
         if batch_done(base, checkpoint_mgr, stat_spans_path_for(base)):
             logger.info("stats_shards: skipping %s (all docs checkpointed)", base.stem)
             continue
-        rows = _annotate_batch(base, config, vocab, layer)
+        rows, errored, none_read = _annotate_batch(base, config, vocab, layer)
+        docs_failed += len(errored)
+        if none_read:  # an empty sidecar would read as annotated, with nothing found
+            logger.error("stats_shards: every document of %s failed; no sidecar written", base.stem)
+            batches_failed += 1
+            continue
         write_stat_spans(rows, base, vocabulary_digest=vocab.digest)
         batches += 1
         spans += len(rows)
         figures += sum(1 for r in rows if r["kind"] == "figure")
-        record_batch(base, checkpoint_mgr)
+        record_batch(base, checkpoint_mgr, errored=errored)
         logger.info("stats_shards: %s wrote %d spans", base.stem, len(rows))
-    return StatsStageResult(batches, spans, figures)
+    return StatsStageResult(batches, spans, figures, docs_failed, batches_failed)
 
 
 def _annotate_batch(
     base_path: Path, config: StatsConfig, vocab: Vocabulary, text_source: str,
-) -> list[dict]:
+) -> tuple[list[dict], set[str], bool]:
+    """``(rows, failed source hashes, whether every document failed)`` for one batch."""
     elements_by_hash = _load_elements(base_path)
     overrides = load_overlay(base_path, text_source, required=True)
     rows: list[dict] = []
+    errored: set[str] = set()
     indexes: dict[str, EvidenceIndex] = {}
     for source_hash, elements in elements_by_hash.items():
         apply_overlay(source_hash, elements, overrides)
@@ -153,12 +162,13 @@ def _annotate_batch(
             index = indexes[source_hash] = EvidenceIndex(elements, text_source)
             rows.extend(_document_rows(source_hash, elements, index, config, vocab))
         except Exception as e:  # one document must not stop the batch
-            logger.warning("stats_shards: %s failed (%s)", source_hash, e)
+            logger.error("stats_shards: %s failed (%s)", source_hash, e)
+            errored.add(source_hash)
     stamp_evidence(
         rows, lambda h, _layer: indexes.get(h), text_key="text",
         label="stat_spans", base=base_path,
     )
-    return rows
+    return rows, errored, bool(errored) and errored == elements_by_hash.keys()
 
 
 def _document_rows(

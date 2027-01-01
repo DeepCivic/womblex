@@ -76,12 +76,9 @@ def run_extraction(paths: list[Path], config: WomblexConfig) -> list[DocumentRes
             dr = DocumentResult(
                 path=path, doc_id=doc_id, profile=profile, extraction=extraction
             )
-            if extraction.error:
-                logger.warning("extraction error: doc=%s error=%s", doc_id, extraction.error)
-                dr.error = extraction.error
-                dr.status = "error"
-            else:
-                dr.status = "completed"
+            dr.status, dr.error = extraction.status, extraction.problem
+            if dr.error:
+                logger.warning("extraction %s: doc=%s error=%s", dr.status, doc_id, dr.error)
             results.append(dr)
 
         logger.info("Extracted %s: units=%d", path.stem, len(extractions))

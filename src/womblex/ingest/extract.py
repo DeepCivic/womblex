@@ -590,6 +590,7 @@ def extract_text(
             result, path, doc=doc, dpi=dpi, lang=lang,
             engine=engine, engine_options=engine_options,
         )
+        result.settle_page_errors()
         return [result]
     finally:
         doc.close()
@@ -621,10 +622,12 @@ def _apply_normalisation_and_warnings(
         if doc is not None and page.method == "native" and 0 <= page.page_number < doc.page_count:
             try:
                 from womblex.ingest.strategies_scanned import _ocr_page
-                ocr_text, _conf, _steps, _native_order, _regions, _pix = _ocr_page(
+                ocr_text, _conf, _steps, _native_order, _regions, _pix, error = _ocr_page(
                     doc[page.page_number], dpi=dpi, lang=lang,
                     engine=engine, engine_options=engine_options,
                 )
+                if error:
+                    result.page_errors[page.page_number] = error
                 if ocr_text.strip():
                     page.text = ocr_text
                     page.method = "native_ocr_fallback"
@@ -642,6 +645,7 @@ def _apply_normalisation_and_warnings(
                     "OCR fallback failed: doc=%s page=%d error=%s",
                     path.name, page.page_number, e,
                 )
+                result.page_errors[page.page_number] = f"the OCR fallback failed ({type(e).__name__})"
 
         if not recovered:
             warning = f"blank page {page.page_number} (method={result.method})"

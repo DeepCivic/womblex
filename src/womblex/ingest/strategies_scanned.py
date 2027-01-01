@@ -162,15 +162,16 @@ def _ocr_page(
     lang: str,
     engine: str = "paddleocr",
     engine_options: dict | None = None,
-) -> tuple[str, float, list[str], bool, list, tuple[int, int]]:
+) -> tuple[str, float, list[str], bool, list, tuple[int, int], str | None]:
     """OCR a page and return text plus per-region detections.
 
     Returns ``(text, confidence_0_100, steps, reading_order_native,
-    regions, (pix_width, pix_height))`` where ``regions`` is the
+    regions, (pix_width, pix_height), error)`` where ``regions`` is the
     per-detection list from the OCR engine (empty for LLM-OCR engines
     that resolve reading order natively and only emit markdown). Region
     bboxes are in image-pixel coords at *dpi*; callers normalise by the
-    returned ``pix_width`` / ``pix_height`` to get 0-1 floats.
+    returned ``pix_width`` / ``pix_height`` to get 0-1 floats. ``error`` is why
+    the engine did not read the page, or not in full (``None`` when it did).
 
     Region-based engines (paddleocr) get the standard preprocess pipeline
     (deskew + binarise). LLM/VLM engines (mistral-ocr, ollama) skip
@@ -216,7 +217,7 @@ def _ocr_page(
 
     return (
         text, avg_conf, steps, page_result.reading_order_native,
-        page_result.regions, pix_dims,
+        page_result.regions, pix_dims, page_result.error,
     )
 
 
@@ -260,7 +261,7 @@ def _ocr_image_regions(
     engine_options: dict | None = None,
     max_overlapping_words: int = 2,
     min_rect_size: int = 50,
-) -> tuple[list[TextBlock], list[str]]:
+) -> tuple[list[TextBlock], list[str], list[str]]:
     """OCR image rects on a native page that have no overlapping native text.
 
     Sub-page conditional OCR — used by the orchestrator's `_apply_native_page`
@@ -270,17 +271,20 @@ def _ocr_image_regions(
     at most ``max_overlapping_words`` native words inside are OCR'd, so
     pages where the native text layer already covers everything do not
     incur OCR cost.
+
+    Returns ``(blocks, steps, errors)``: one error per image not read, or not in full.
     """
     blocks: list[TextBlock] = []
     steps: list[str] = []
+    errors: list[str] = []
 
     pw, ph = page.rect.width, page.rect.height
     if pw <= 0 or ph <= 0:
-        return blocks, steps
+        return blocks, steps, errors
 
     image_rects = [image.rect for image in page.images()]
     if not image_rects:
-        return blocks, steps
+        return blocks, steps, errors
 
     candidate_rects: list[Rect] = []
     for rect in image_rects:
@@ -290,7 +294,7 @@ def _ocr_image_regions(
         if overlap <= max_overlapping_words:
             candidate_rects.append(rect)
     if not candidate_rects:
-        return blocks, steps
+        return blocks, steps, errors
 
     reader = get_ocr_reader(engine=engine, lang=lang, **(engine_options or {}))
 
@@ -302,7 +306,10 @@ def _ocr_image_regions(
             logger.warning(
                 "subpage OCR failed: page=%d err=%s", page.number, exc,
             )
+            errors.append(f"an image on the page was not read ({type(exc).__name__})")
             continue
+        if page_result.error:
+            errors.append(f"an image on the page: {page_result.error}")
 
         if page_result.reading_order_native and page_result.markdown is not None:
             text = page_result.markdown.strip()
@@ -320,7 +327,7 @@ def _ocr_image_regions(
         ))
         steps.append("subpage_ocr")
 
-    return blocks, steps
+    return blocks, steps, errors
 
 
 def _markdown_page_block(

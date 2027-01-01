@@ -30,7 +30,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import womblex.analyse.embed  # noqa: F401 -- registers the embedding slot's built-in
 from womblex.analyse.enrich import ai_chunking_model, effective_chunking, returns_document
@@ -64,6 +64,7 @@ from womblex.utils.model_registry import SLOT_EMBEDDING, SLOT_ENRICHMENT, resolv
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from womblex.config import WomblexConfig
     from womblex.store.checkpoint import CheckpointManager
+    from womblex.store.embed_partial import EmbedPartials
 
 ELEMENTS_SUFFIX = _SHARD_SUFFIX["elements"]
 TABLE_CELLS_SUFFIX = _SHARD_SUFFIX["table_cells"]
@@ -161,6 +162,8 @@ class RunContext:
     source_root: str | None = None
     source_fetcher: Callable[[dict], Path] | None = None
     force: bool = False
+    # `keeps_partials` stages only: where a store run keeps an unfinished unit's paid answers.
+    partials: EmbedPartials | None = None
 
 
 @dataclass(frozen=True)
@@ -189,6 +192,8 @@ class StageContract:
     # Whether published outputs let the runner skip a base. False for a stage whose inputs can
     # change under outputs it already wrote (graph-refresh after a rechunk).
     skip_if_output_present: bool = True
+    # Whether an unfinished unit's answered requests are kept for its retry (`store/embed_partial.py`).
+    keeps_partials: bool = False
 
     def requires_deployment(self, config: WomblexConfig) -> bool:
         """Whether *config* makes this stage call a model on a deployment at runtime."""
@@ -385,6 +390,16 @@ def _stats_preflight(config: WomblexConfig) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _raise_if_failed(stage: str, result: Any) -> None:
+    """Report the documents and batches a stage body counted as failed, published where some succeeded."""
+    if result.docs_failed or result.batches_failed:
+        raise StageDocumentsFailed(
+            f"{stage}: {result.docs_failed} document(s) failed or incomplete, {result.batches_failed} "
+            "batch(es) with no sidecar (the log names each)",
+            partial=not result.batches_failed,
+        )
+
+
 def _run_normalise(shard_dir: Path, config: WomblexConfig, ctx: RunContext) -> None:
     from womblex.process.normalise_stage import normalise_shards
 
@@ -407,26 +422,28 @@ def _run_chunk(shard_dir: Path, config: WomblexConfig, ctx: RunContext) -> None:
     )
     if result.unavailable:
         raise StageDocumentsFailed(f"chunk: nothing was chunked, {result.unavailable}")
+    if result.batches_failed:
+        raise StageDocumentsFailed(f"chunk: {result.batches_failed} batch(es) not chunked (the log names each)")
 
 
 def _run_money(shard_dir: Path, config: WomblexConfig, ctx: RunContext) -> None:
     from womblex.process.money_stage import money_shards
 
-    money_shards(
+    _raise_if_failed("money", money_shards(
         shard_dir, config.money,
         text_source=config.processing.text_source,
         checkpoint_mgr=ctx.checkpoint_mgr,
-    )
+    ))
 
 
 def _run_stats(shard_dir: Path, config: WomblexConfig, ctx: RunContext) -> None:
     from womblex.process.stats_stage import stats_shards
 
-    stats_shards(
+    _raise_if_failed("stats", stats_shards(
         shard_dir, config.stats,
         text_source=config.processing.text_source,
         checkpoint_mgr=ctx.checkpoint_mgr,
-    )
+    ))
 
 
 def _run_enrich(shard_dir: Path, config: WomblexConfig, ctx: RunContext) -> None:
@@ -439,18 +456,14 @@ def _run_enrich(shard_dir: Path, config: WomblexConfig, ctx: RunContext) -> None
         persist_document=_persist_document(config),
         checkpoint_mgr=ctx.checkpoint_mgr,
     )
-    if result.docs_failed:
-        raise StageDocumentsFailed(
-            f"enrich: {result.docs_failed} document(s) not enriched, or not in full (the log names each)",
-            partial=not result.batches_failed,
-        )
+    _raise_if_failed("enrich", result)
 
 
 def _run_embed(shard_dir: Path, config: WomblexConfig, ctx: RunContext) -> None:
     from womblex.analyse.embed_stage import embed_shards
 
     result = embed_shards(shard_dir, config.embedding, client=ctx.client,
-                          checkpoint_mgr=ctx.checkpoint_mgr)
+                          checkpoint_mgr=ctx.checkpoint_mgr, partials=ctx.partials)
     if result.batches_failed:
         raise StageDocumentsFailed(f"embed: {result.batches_failed} batch(es) not embedded (the log names each)")
 
@@ -458,10 +471,10 @@ def _run_embed(shard_dir: Path, config: WomblexConfig, ctx: RunContext) -> None:
 def _run_link(shard_dir: Path, config: WomblexConfig, ctx: RunContext) -> None:
     from womblex.link.stage import link_shards
 
-    link_shards(
+    _raise_if_failed("link", link_shards(
         shard_dir, config.linking,
         text_source=config.processing.text_source, checkpoint_mgr=ctx.checkpoint_mgr,
-    )
+    ))
 
 
 def _run_pii(shard_dir: Path, config: WomblexConfig, ctx: RunContext) -> None:
@@ -596,6 +609,7 @@ STAGE_CONTRACTS: dict[str, StageContract] = {
         needs_client=True,
         models=lambda c: _deployed(SLOT_EMBEDDING, c.embedding.model),
         checkpoint_dirname=".embed-checkpoint",
+        keeps_partials=True,
     ),
     "link": StageContract(
         name="link",

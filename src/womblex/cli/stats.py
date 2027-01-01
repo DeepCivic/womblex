@@ -14,7 +14,7 @@ import argparse
 import logging
 from pathlib import Path
 
-from womblex.cli._shared import Command
+from womblex.cli._shared import Command, report_failed
 
 logger = logging.getLogger("womblex")
 
@@ -124,7 +124,7 @@ def cmd_stats(args: argparse.Namespace) -> int:
         "Done: %d batches written, %d spans annotated (%d figures)",
         result.batches_written, result.spans_written, result.figures_written,
     )
-    return 0
+    return report_failed("stats", result)
 
 
 COMMANDS = [

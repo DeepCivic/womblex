@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from womblex.ingest.interfaces.protocols import OCRPageResult
+from womblex.providers._failures import failure_reason
 from womblex.providers._images import img_to_png_bytes
 
 if TYPE_CHECKING:
@@ -115,22 +116,33 @@ class OllamaOCRReader:
             data = resp.json()
         except Exception as exc:
             logger.warning("Ollama OCR request failed: %s", exc)
-            return OCRPageResult(reading_order_native=True, confidence=0.0)
+            return OCRPageResult(
+                reading_order_native=True, confidence=0.0,
+                error=f"the OCR request failed ({failure_reason(exc)})",
+            )
 
         try:
             text = data["choices"][0]["message"]["content"] or ""
+            stop = data["choices"][0].get("finish_reason")
         except (KeyError, IndexError, TypeError) as exc:
             logger.warning("Ollama OCR malformed response: %s", exc)
-            return OCRPageResult(reading_order_native=True, confidence=0.0)
+            return OCRPageResult(
+                reading_order_native=True, confidence=0.0, error="the OCR response was malformed",
+            )
 
         # LLMs don't emit per-token confidence; treat a non-empty response
         # as high-confidence at the page level. Empty output → 0.
         confidence = 1.0 if text.strip() else 0.0
+        cut_short = None
+        if stop not in (None, "stop"):
+            logger.warning("Ollama OCR stopped early: %s", stop)
+            cut_short = f"the OCR output was cut short ({stop})"
         return OCRPageResult(
             regions=[],
             markdown=text,
             reading_order_native=True,
             confidence=confidence,
+            error=cut_short,
         )
 
     def ping(self) -> None:

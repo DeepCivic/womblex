@@ -30,7 +30,7 @@ def result_rows(batch: BatchResult) -> list[tuple[str, str, ExtractionResult]]:
     return [
         (r.doc_id, str(r.path), r.extraction if r.extraction is not None else _failed_extraction(r))
         for r in batch.results
-        if r.status in ("completed", "error")
+        if r.extracted or r.status == "error"
     ]
 
 

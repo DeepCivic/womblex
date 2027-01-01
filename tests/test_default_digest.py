@@ -28,19 +28,19 @@ _PDF_PINNED_UNDER = "5.15.2"
 
 _PINNED = {
     "documents/koala-habitat-audit_transcript.txt":
-        "4e36c52f80a58d095c8c5cda3036332c1480778c0460c444b9554bb50c59fd66",
+        "4e36c52f80a58d095c8c5cda3036332c1480778c0460c444b9554bb50c59fd66",  # pragma: allowlist secret -- content digest
     "documents/wombat-portfolio-budget-statements.docx":
-        "20edacc66c1f433618fd27e3d3877ff175c9eb8765547a0eb08cd1ce54930a1b",
+        "20edacc66c1f433618fd27e3d3877ff175c9eb8765547a0eb08cd1ce54930a1b",  # pragma: allowlist secret -- content digest
     "spreadsheets/platypus-sightings-register.csv":
-        "78f54d548b957076cdd2a360bd2862b32a32f01df6e4775cb2afcc3283707631",
+        "78f54d548b957076cdd2a360bd2862b32a32f01df6e4775cb2afcc3283707631",  # pragma: allowlist secret -- content digest
     "spreadsheets/echidna-population-statistics.xlsx":
-        "e8dcda866921d1b7144db7e5e5d7bcc7f84e06eef172af4c87195c75785cd4a1",
+        "e8dcda866921d1b7144db7e5e5d7bcc7f84e06eef172af4c87195c75785cd4a1",  # pragma: allowlist secret -- content digest
     "documents/quokka-care-decision-notice_redacted.pdf":
-        "208ece89afd781bc4f11f4d6f146cd43c4b40527ef18faea6b56dac3443fda50",
+        "208ece89afd781bc4f11f4d6f146cd43c4b40527ef18faea6b56dac3443fda50",  # pragma: allowlist secret -- content digest
     "documents/koala-habitat-audit.pdf":
-        "09ca3a44c15f54c420e44b8c9d22f8c8556c1fafa7a67df316423523a856c4e0",
+        "09ca3a44c15f54c420e44b8c9d22f8c8556c1fafa7a67df316423523a856c4e0",  # pragma: allowlist secret -- content digest
     "documents/numbat-scanned-survey-page.pdf":
-        "8b3c633cd73cfd3024cc7e6294b7d3abf2f19f5df027e38b6d03fe2be1012473",
+        "8b3c633cd73cfd3024cc7e6294b7d3abf2f19f5df027e38b6d03fe2be1012473",  # pragma: allowlist secret -- content digest
 }
 
 

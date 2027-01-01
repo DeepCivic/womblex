@@ -149,6 +149,7 @@ womblex/
 │   │   ├── spellfix_output.py    # *.spellfix_text / _corrections / _cells.parquet schemas + IO
 │   │   ├── quality_output.py     # *.chunk_quality.parquet schema + IO
 │   │   ├── embed_output.py  # *.embeddings.parquet schema + IO
+│   │   ├── embed_partial.py # Vectors of a batch `embed` has not finished, kept at <run>/partial/embed/ for its retry
 │   │   ├── graph_links_output.py # *.graph_links.parquet schema + IO, chunks digest, matching-links read
 │   │   ├── entity_links_output.py # *.entity_links.parquet schema + IO (mention grain; doc grain derived on read)
 │   │   ├── layout_output.py # *.layout_regions.parquet schema + IO, LayoutFingerprint and its footer keys
@@ -243,6 +244,7 @@ womblex/
 │   │   ├── openai_compat/
 │   │   │   ├── deployment.py    # The `openai-compatible` deployment (base URL, optional key, billed by its own setting)
 │   │   │   └── embedding.py     # OpenAI-compatible /v1/embeddings provider over httpx
+│   │   ├── _failures.py         # What a failed request may be reported as: exception class and service code, never its message
 │   │   ├── _images.py           # Page-image PNG encoding shared by the OCR readers
 │   │   └── isaacus/
 │   │       ├── client.py        # Build the Isaacus SDK client (hosted API or private SageMaker)

@@ -40,7 +40,7 @@ import pyarrow.parquet as pq
 
 from womblex.config import PIIConfig
 from womblex.pii.cleaner import PIICleaner
-from womblex.process.chunk_stage import _batch_bases
+from womblex.process.chunk_stage import _batch_bases, chunked_bases
 from womblex.process.chunker import TableText
 from womblex.process.evidence import (
     EvidenceIndex,
@@ -98,6 +98,7 @@ def pii_shards(
         return PIIStageResult(0, 0, 0)
 
     require_overlays(bases, text_source)
+    bases = chunked_bases(bases, "pii_shards")
     cleaner = PIICleaner(
         entities=config.entities,
         model=config.model,

@@ -55,10 +55,11 @@ from womblex.store.build_info import image_info
 from womblex.store.contract import contract_footer
 from womblex.store.delivery_record import read_delivery_records
 from womblex.store.deployment_record import read_footer_deployments
-from womblex.store.document_versions import add_versions
+from womblex.store.document_versions import add_versions, drop_retried_failures
 from womblex.store.endpoint_identity import api_endpoint, endpoint_identity
 from womblex.store.output import read_manifest
 from womblex.store.run_stamp import (
+    WORKFLOW_DIGEST_KEY,
     read_footer_model_check,
     read_footer_models,
     read_footer_slot_models,
@@ -605,6 +606,15 @@ def run_manifest_path_for(shard_dir: Path) -> Path:
     return shard_dir.parent / RUN_MANIFEST_FILENAME
 
 
+def run_documents(shard_dir: Path) -> pa.Table:
+    """The run manifest's rows: every batch's, less the failures a retry answered, with their versions."""
+    fired: set[str] = set()
+    for shard in shard_dir.glob("*._manifest.parquet"):
+        if WORKFLOW_DIGEST_KEY.encode() in (pq.read_schema(str(shard)).metadata or {}):
+            fired.update(pq.read_table(str(shard), columns=["source_hash"]).column("source_hash").to_pylist())
+    return add_versions(drop_retried_failures(read_manifest(shard_dir), fired))
+
+
 def write_run_manifest(
     shard_dir: Path,
     output_path: Path | None = None,
@@ -625,7 +635,7 @@ def write_run_manifest(
     a caller whose shards are not all in *shard_dir* — see that function. So is *failed_batches*, which
     only the run that saw the failures can supply.
     """
-    table = add_versions(read_manifest(shard_dir))
+    table = run_documents(shard_dir)
     footer = _merged_footer(shard_dir, table, footers, checksums, undigested, deliveries, failed_batches)
     target = output_path or run_manifest_path_for(shard_dir)
     table = table.replace_schema_metadata({**(footer or {}), **contract_footer(target, role="manifest")})
@@ -642,6 +652,7 @@ __all__ = [
     "FooterList",
     "build_run_record",
     "read_run_record",
+    "run_documents",
     "run_manifest_path_for",
     "write_run_manifest",
 ]

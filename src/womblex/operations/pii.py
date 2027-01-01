@@ -40,7 +40,7 @@ def run_pii_cleaning(
     # A partially-enriched batch (some docs have enrichment) is tolerated: the
     # per-doc path below handles the un-enriched ones.
     if config.pii.pipeline_point == "post_enrichment" and not any(
-        dr.enrichment for dr in results if dr.status == "completed"
+        dr.enrichment for dr in results if dr.extracted
     ):
         raise PreconditionError(
             "run_pii_cleaning(pipeline_point='post_enrichment') needs the enrichment "
@@ -60,7 +60,7 @@ def run_pii_cleaning(
     point = config.pii.pipeline_point
 
     for dr in results:
-        if dr.status != "completed" or not dr.extraction:
+        if not dr.extracted or not dr.extraction:
             continue
         try:
             if point == "post_extraction":

@@ -14,7 +14,7 @@ import argparse
 import logging
 from pathlib import Path
 
-from womblex.cli._shared import Command
+from womblex.cli._shared import Command, report_failed
 
 logger = logging.getLogger("womblex")
 
@@ -110,7 +110,7 @@ def cmd_money(args: argparse.Namespace) -> int:
         result.batches_written, result.spans_written,
         result.columns_classified, result.money_columns,
     )
-    return 0
+    return report_failed("money", result)
 
 
 COMMANDS = [

@@ -6,7 +6,7 @@ import logging
 import os
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path, PurePosixPath
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 logger = logging.getLogger("womblex")
 
@@ -45,6 +45,16 @@ def apply_models_check(config: object, args: argparse.Namespace) -> None:
     """Apply a ``--models-check`` override to *config*, if one was given."""
     if getattr(args, "models_check", None):
         config.processing.models_check = args.models_check  # type: ignore[attr-defined]
+
+
+def report_failed(stage: str, result: Any) -> int:
+    """The exit code of a per-stage command: 1, saying what failed, when documents or batches did."""
+    docs, batches = getattr(result, "docs_failed", 0), getattr(result, "batches_failed", 0)
+    if not (docs or batches):
+        return 0
+    logger.error("%s: %d document(s) failed or incomplete, %d batch(es) with no sidecar written; "
+                 "run the command again to retry them", stage, docs, batches)
+    return 1
 
 
 def setup_logging(verbose: bool = False, log_format: str | None = None) -> None:
