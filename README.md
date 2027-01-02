@@ -1,8 +1,8 @@
 # Womblex
 
-**Womblex turns document collections (native and scanned PDFs, page images, Word
-files, spreadsheets and Markdown) into a verbatim, versioned Parquet corpus you
-can search, analyse and trace back to its source.**
+**Womblex turns PDFs, scans, Word files, spreadsheets and Markdown into a
+verbatim, versioned Parquet corpus you can search, analyse and trace to its
+source.**
 
 [![CI](https://github.com/DeepCivic/womblex/actions/workflows/ci.yml/badge.svg)](https://github.com/DeepCivic/womblex/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/womblex)](https://pypi.org/project/womblex/)
@@ -13,8 +13,7 @@ can search, analyse and trace back to its source.**
 pip install womblex          # Python 3.12
 ```
 
-Extract a redacted decision notice (a synthetic document from this repository's
-test set):
+Extract a redacted decision notice, a synthetic one from Womblex's test set:
 
 ```bash
 curl -LO https://raw.githubusercontent.com/DeepCivic/womblex/main/fixtures/synthetic/documents/quokka-care-decision-notice_redacted.pdf
@@ -39,16 +38,14 @@ See [examples/](https://github.com/DeepCivic/womblex/tree/main/examples) for an 
 
 ## What it does
 
-Reports, budget papers, decision notices, registers, forms, correspondence and
-document releases are hard to get text out of without losing detail, especially
-when one file mixes typed pages, scans and printed tables. Womblex extracts the
-text first and keeps it verbatim, as an ordered stream of paragraphs, headings,
-tables and forms. Independent stages then clean, chunk, annotate, enrich and
-mask the corpus. Each stage writes its own sidecar beside the extraction output,
-so every derived row points back at the source it came from.
+Text is hard to get out of reports, registers, forms and letters without losing
+detail, above all when one file mixes typed pages, scans and tables. Womblex
+extracts the text first and keeps it verbatim: an ordered stream of paragraphs,
+headings, tables and forms. Separate stages then clean, chunk, annotate, enrich
+and mask it. Each writes its own file beside the extraction, so every row points
+to its source.
 
-It runs on a laptop with no network access, and the same code scales out to a
-fleet of workers.
+It runs on a laptop with no network. The same code runs on a fleet of workers.
 
 ## What you can run through it
 
@@ -66,30 +63,26 @@ fleet of workers.
 | Plain text | `.txt` | `womblex extract` only; `womblex run` does not pick up `.txt` files |
 | Reference registers: G-NAF addresses, the ABN bulk extract, shapefiles | `.psv`, `.xml`, `.shp` | Their own ingest commands, straight to Parquet or GeoParquet, outside the document pipeline |
 
-Limits worth knowing before you start:
+Limits:
 
-- **Legacy Excel (`.xls`)** is accepted by `womblex run`, but the default install
-  has no reader for it: pandas needs `python-calamine`, which is not a
-  dependency, so each `.xls` file is recorded as a failed document. Convert to
-  `.xlsx` or install `python-calamine`.
+- **Legacy Excel (`.xls`)** fails in the default install. Convert to `.xlsx`, or
+  install `python-calamine`.
 - **Handwriting** is recognised poorly by the default OCR models (see
   [docs/steering.md](docs/steering.md)).
 - **Other formats** (`.doc`, `.pptx`, email and so on) are not read. A run lists
   every file it passed over in `omitted.parquet`.
-- **Folders:** a run reads the files directly under its input folder and refuses
-  a layout with supported documents in subfolders, rather than reading part of it.
+- **Folders:** a run reads the files directly under its input folder. It refuses
+  one with supported documents in subfolders.
 
 ## Features
 
-- **Page-level routing for PDFs and images.** Every page is profiled and routed
-  on its own signals (native text, OCR, tables, forms, a spreadsheet printed to
-  PDF), so a file mixing a cover letter, a scanned form and a printed table is
-  handled page by page.
+- **Page-level routing.** Each page of a PDF or image is read by its own signals:
+  native text, OCR, tables, forms, a printed spreadsheet.
 - **Word, Markdown and spreadsheets** read natively, in document order;
   spreadsheets become a cell-grained stream with header detection.
-- **Composable downstream stages** — `normalise`, `spellfix`, `redact`, `chunk`,
-  `money`, `stats`, `enrich`, `graph-refresh`, `embed`, `link`, `pii`, `quality` — each
-  reading the shards, writing a sidecar and checkpointing independently.
+- **Composable stages:** `normalise`, `spellfix`, `redact`, `chunk`, `money`,
+  `stats`, `enrich`, `graph-refresh`, `embed`, `link`, `pii`, `quality`. Each
+  reads the shards, writes a sidecar and keeps its own checkpoint.
 - **Evidence on every annotation.** Money, statistic, entity-link and PII rows carry a
   reference to the element, page and character span they came from, labelled
   with whether it was checked.
@@ -99,8 +92,6 @@ Limits worth knowing before you start:
 - **Provenance in the files.** Every Parquet footer records its contract version
   and sensitivity; a run's files also record the run, version, config digest and
   the model that filled each slot.
-- **Reference registers.** G-NAF, the ABN bulk extract and shapefiles have their
-  own ingests to typed Parquet or GeoParquet.
 
 ## System requirements
 
@@ -132,7 +123,7 @@ Limits worth knowing before you start:
   through the bundled `s3fs`).
 - **PostgreSQL** for the job queue (DBOS's system database) once more than one
   host takes part. Without `--dsn` the queue is a local SQLite file only that
-  host can see. The Compose stack runs PostgreSQL 18.6.
+  host can see. The Compose stack runs PostgreSQL 19.0.
 - **Optional:** the `[api]` extra for `womblex serve`; the `[pgvector]` extra and
   the `vector` extension for a workflow's PostgreSQL destination; outbound
   network access and credentials for any hosted model you configure (the
@@ -166,16 +157,22 @@ were the hosted stages (`enrich`, `embed`).
 ## Installation
 
 ```bash
-pip install womblex          # the whole pipeline, CPU-only
+pip install womblex          # every stage, CPU-only; needs the models below
 pip install womblex[api]     # + the /v1 service API (womblex serve)
 pip install womblex[pgvector] # + a workflow's Postgres destination (pgvector)
 ```
 
-The wheel ships only the small model artefacts. The larger local models
-(PaddleOCR v5, PP-DocLayout-M, the PII context model) are resolved from
-`WOMBLEX_MODELS_DIR`, or from `src/womblex/_models/` and `models/` in a source
-checkout; without PP-DocLayout-M the pre-run model check stops `womblex run`.
-Every model, and how to connect a hosted one, is in [docs/models.md](docs/models.md).
+The wheel ships only the small model files. The larger ones (PaddleOCR v5,
+PP-DocLayout-M, the PII context model) are in this repository. `womblex run`
+stops without PP-DocLayout-M, so fetch them and say where they are:
+
+```bash
+git clone --depth 1 https://github.com/DeepCivic/womblex
+export WOMBLEX_MODELS_DIR="$PWD/womblex/src/womblex/_models"
+```
+
+A source checkout finds them itself. Every model, and how to connect a hosted
+one, is in [docs/models.md](docs/models.md).
 
 ## Quick start
 

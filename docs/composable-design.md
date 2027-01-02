@@ -138,10 +138,9 @@ ingest_gnaf → money — register Parquet has no *.elements.parquet / *.table_c
 extract(csv, 10k rows) → .txt — multi-unit, must use .parquet
 ```
 
-Enforcement is **pragmatic**, not blanket: a config-disabled stage passes
-through (`enabled=False` → return unchanged) and a per-document data gap in an
-otherwise-valid batch is skipped — neither is an error. Where misuse is caught,
-the surface depends on the path:
+A disabled stage passes its input through, and a document with missing data is
+skipped. Neither is an error. Where misuse is caught, the surface depends on the
+path:
 
 - **In-memory operations** raise `operations.PreconditionError` for genuine
   misuse. The enforced case is graph-driven PII without a graph:

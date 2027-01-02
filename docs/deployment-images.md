@@ -1,9 +1,7 @@
 # Deployment images: what each compose service runs
 
-Every service in this project's compose files, and for each one a recorded
-decision about where its image comes from. The point of the enumeration is that
-it is complete: a service with no decision is a service nobody chose to build
-from source, and those are the ones that quietly make a stack unidentifiable.
+Every service in this project's compose files is listed, with the decision on
+its image.
 
 Two weaknesses make a deployment unable to name what it is running, and they are
 the same weakness in different places:
@@ -107,11 +105,8 @@ Two of the three third-party references carry no tag, so they resolve to
 whatever the registry currently serves. `postgres` is pinned to the 19.0
 release and its digest, which Dependabot moves.
 
-This is recorded rather than corrected because it is a different change with a
-different risk: pinning a database image is a deployment decision with an
-upgrade path attached, and folding it into an audit is how it would get made
-without one. The audit's job is that the finding exists in writing and is
-re-checked, not that it is resolved in the same breath.
+This page records the finding and does not fix it. Pinning an image is a
+deployment decision.
 
 **The finding has since been observed, not just predicted.** An attempt to
 bring the bundled stack up on a clean CI runner failed at `minio/minio`:
@@ -120,8 +115,6 @@ login'`. An untagged reference resolves to `latest`, and whether that tag
 still exists — or whether an anonymous pull is simply refused — is exactly
 what an unpinned reference cannot tell you. The stack came up on developer
 machines throughout, because those had the image cached from an earlier pull.
-That is the failure mode in miniature: the same compose file, working for
-whoever pulled first and broken for whoever pulls now.
 
 ## How an image identifies itself
 

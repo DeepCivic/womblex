@@ -307,7 +307,7 @@ CLI: `womblex ingest-gnaf <root_dir> -o <output_dir>`
 
 ## Geospatial Standalone Ingest
 
-SHP files bypass extraction entirely. The flow is:
+SHP files skip extraction:
 
 ```
 .shp files (+ sidecar .dbf, .prj, .shx)

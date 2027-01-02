@@ -11,9 +11,9 @@ and records them as a joinable sidecar.
 ## Scope and naming
 
 "Money amounts", not the legal sense of *currency* (point-in-time / in-force
-dates). The two were conflated early and are unrelated problems. The legal
-sense is a separate and cheaper win — `DateInfo.effective/expiry` and
-`Quote.amending` are already returned by Kanon-2 and then discarded, because
+dates). The legal sense is a separate and cheaper win —
+`DateInfo.effective/expiry` and `Quote.amending` are already returned by
+Kanon-2 and then discarded, because
 `ENTITY_SCHEMA` (`store/enrichment_output.py`) persists only
 `person|location|term|external_document`. Dates survive as a bare `date_count`
 int; the same applies to emails, websites, phones, id_numbers and quotes.
@@ -128,8 +128,8 @@ class, resolves through its `$` rather than to Albanian lek.
 ```
 
 Australia does not use comma decimals. `1.000,50` is therefore **not**
-interpreted as an Australian amount. Inferring locale automatically introduces
-false positives for no benefit on this corpus.
+interpreted as an Australian amount. Inferring locale adds false positives and
+nothing else.
 
 **Space-grouped thousands** are the Australian Government Publishing Service
 convention and appear verbatim in legislative penalties. They are not a recall
@@ -323,8 +323,7 @@ where it is the primary signal — see below.
 
 ## Australian false positives
 
-This is where production systems fail. Candidates are rejected when embedded
-in:
+Candidates are rejected when embedded in:
 
 | Class | Examples | Note |
 |---|---|---|
