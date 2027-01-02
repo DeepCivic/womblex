@@ -201,13 +201,11 @@ check building a model only to confirm it loads: `check_models` runs under
 `store/run_stamp.py` reads that record at footer time into the
 `womblex.slot_models` key, read back with `read_footer_slot_models`.
 `store/run_manifest.py` unions it into the run record's `slot_models`, with
-the stages that used each model. A plugin author does nothing to make this
-happen; it follows from the factory being called through the registry, which
-every slot already is — but a plugin that caches its own built model behind
-the registry (as the built-in layout analyser and spellfix dictionary do)
-should check `recording_suppressed()` to bypass that cache during the check,
-or a real run immediately afterwards would hit the cached instance and never
-record it either.
+the stages that used each model. A plugin author does nothing for this, with one
+exception: a plugin that caches its own built model behind the registry (as the
+built-in layout analyser and spellfix dictionary do) should check
+`recording_suppressed()` to bypass that cache during the check, or a real run
+immediately afterwards would hit the cached instance and never record it either.
 
 This is distinct from the loaded-model record below, which names model
 *artefacts* on disk by digest: an API-backed engine (Mistral via Bedrock,

@@ -5,9 +5,6 @@ elements. An element is one thing a reader sees: a paragraph, a
 heading, a table, a form, an image. Spreadsheets get cell-grained
 elements because cells are what a spreadsheet *is*.
 
-This document is the canonical reference for what comes out of the
-extraction step.
-
 ---
 
 ## In-memory model

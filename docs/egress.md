@@ -1,17 +1,16 @@
 # Egress bundle contract — Womblex
 
-The one integration surface between Womblex (the producer) and its two
-downstream consumers, Numbatch and Echidnet. Womblex exports one finalised
-run plus its raw source documents to a destination as a single on-disk
-*bundle* (by `womblex egress`, or as a workflow's delivery, below); Numbatch reads a bundle for its data-team review panel; Echidnet
-consumes a bundle's extracted corpus with no code change.
+How a finished run leaves Womblex for another system. Womblex exports one
+finalised run plus its raw source documents to a destination as a single on-disk
+*bundle* (by `womblex egress`, or as a workflow's delivery, below). Any program
+that reads the layout below is a *consumer*.
 
 The per-file contract version, sensitivity labels and join keys are in
 [contract.md](contract.md).
 
 ## The bundle layout
 
-Defined once by Womblex, read by both consumers:
+Defined once by Womblex, read by every consumer:
 
 ```
 <dest>/<run_id>/
@@ -35,20 +34,16 @@ each other in any consumer with no call back to the producer.
 
 - **Womblex owns the bundle format and nothing downstream of it.** It writes
   the bundle and stops — no retention, serving, versioning, or auth. It does
-  not know who reads a bundle, does not import Numbatch or Echidnet, and never
-  reads any consumer's state. If the format changes, that repository is where
-  it changes.
-- **The contract is data on disk, not an API.** The three repositories share
-  the *bundle layout* only. No repository imports another; no repository calls
-  another at run time. A consumer reads files; it does not reach the producer.
-- **Numbatch consumes a bundle; its outputs stay in Numbatch.** Reviewer
-  corrections (extraction or classification) are stored Numbatch-side and are
-  **never** written back into a bundle, into `corpus/`, or into Womblex. The
-  bundle is read-only to Numbatch.
-- **Echidnet consumes a bundle's `corpus/` read-only.** It reads the shard
-  directory it already understands and treats every byte as untrusted input.
-  It writes nothing into the bundle and adds no dependency on Womblex or
-  Numbatch.
+  not know who reads a bundle, imports no consumer, and never reads a
+  consumer's state. If the format changes, it changes in this repository.
+- **The contract is data on disk, not an API.** Womblex and a consumer
+  share the *bundle layout* only. Neither imports the other, and neither calls
+  the other at run time. A consumer reads files; it does not reach the producer.
+- **A bundle is read-only to its consumers.** Reviewer corrections (extraction
+  or classification) are stored in the consumer and are **never** written back
+  into a bundle, into `corpus/`, or into Womblex.
+- **A consumer reads `corpus/` as it reads any shard directory,** and treats
+  every byte as untrusted input. It needs no dependency on Womblex.
 - **Raw sources are original documents.** A bundle may contain unredacted
   material. Scoping access to a bundle destination is the responsibility of
   whoever runs egress and whoever hosts the destination — it is a property of
